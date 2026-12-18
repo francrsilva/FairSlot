@@ -50,7 +50,8 @@ must the organizer confirm? What evidence rules out duplicate side effects?**
 
 The agent can interpret requests and suggest alternatives. The organizer
 controls confirmation and cancellation; search never books or contacts a
-business. No inbox is connected. Notice intake is a reviewed upload, not a
+business. The organizer can verify time, capacity and a per-person EUR quote
+before opening a new vote at the original time. No inbox is connected. Notice intake is a reviewed upload, not a
 merchant webhook. The localhost prototype is not a public deployment.
 
 ## Verified evidence
@@ -58,8 +59,9 @@ merchant webhook. The localhost prototype is not a public deployment.
 | Check | Result |
 |---|---|
 | Synthetic 20-person rehearsal | 13 approvals, 6 dummy reminders previewed, one mocked search, zero votes on replacement |
+| Synthetic 25-person venue recovery | Manual cancellation of a workshop, one mocked search, two unsuitable leads blocked, fresh vote for a checked venue at the same time |
 | Synthetic 30-person rehearsal | 22 approvals, 7 dummy reminders previewed, one mocked search, zero votes on replacement |
-| TypeScript suite | 48 passed by default; 6 opt-in cases skipped in the baseline |
+| TypeScript suite | 50 passed by default; 6 opt-in cases skipped |
 | Planner golden cases | 36 / 36 against expected answers; not an LLM-as-judge benchmark |
 | Separate Postgres + Mailpit checks | 8 passed, including 29 simultaneous votes and one dummy capture without duplication |
 | Rust | 6 CLI tests; 9 synthetic boards cover scores, ordering and earliest feasible option, including same-time ties |

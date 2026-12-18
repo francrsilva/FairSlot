@@ -77,6 +77,14 @@ test("signed-in members can only vote for themselves and organizers alone can op
  assert.equal(updated.myAvailability.find(s=>s.slotId==="thu").available,false);
  const ownerView=await (await get(path,owner)).json();
  assert.equal(ownerView.myAvailability.find(s=>s.slotId==="thu").available,true);
+ const next=await (await post(path,{type:"propose",slotId:"fri",revision:ownerView.revision},owner)).json();
+ const cancelled=await (await post(path,{type:"cancel",proposalId:next.proposal.id,revision:next.revision},owner)).json();
+ const checked={type:"replacement-propose",revision:cancelled.revision,proposalId:cancelled.proposal.id,
+  details:{...cancelled.event,location:"Demo alternative",priceCents:500},check:{available:true,capacity:30,budgetCents:600}};
+ assert.equal((await post(path,checked,guest)).status,403);
+ const reopened=await post(path,checked,owner);
+ assert.equal(reopened.status,200);
+ assert.equal((await reopened.json()).proposal.replaces,cancelled.proposal.id);
  assert.equal((await post("/api/v1/auth/logout",{},guest)).status,200);
  assert.equal((await get(path,guest)).status,401);
  const demo=await (await get("/api/v1/group")).json();

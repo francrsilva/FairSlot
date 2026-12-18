@@ -1,6 +1,7 @@
 import React,{useEffect,useId,useState} from "react";
 import type {FormEvent} from "react";
-import type {EventDetails,RankedAlternative} from "./alternatives";
+import {replacementBlockers} from "./alternatives";
+import type {EventDetails,RankedAlternative,ReplacementCheck} from "./alternatives";
 import type {SearchLead} from "./tavily-search";
 
 const euro=new Intl.NumberFormat("en-IE",{style:"currency",currency:"EUR"});
@@ -37,6 +38,42 @@ export function EventPanel({value,editable,busy,save,startEditing=false,onDiscar
     </fieldset>
     <div className="actions full"><button className="primary" type="submit" disabled={busy}>Save event details</button><button type="button" className="ghost" onClick={()=>{setDraft(value);setPrice(value.priceCents===null?"":String(value.priceCents/100));setEdit(false);onDiscard?.();}}>Discard edit</button></div>
    </form>}
+ </section>;
+}
+export function VenueRecovery({event,count,originalTime,slotEligible,busy,propose}:{
+ event:EventDetails;count:number;originalTime:string;slotEligible:boolean;busy:boolean;
+ propose:(details:EventDetails,check:ReplacementCheck)=>void;
+}){
+ const id=useId();
+ const [location,setLocation]=useState(""),[city,setCity]=useState(event.city);
+ const [description,setDescription]=useState(event.description);
+ const [capacity,setCapacity]=useState(""),[available,setAvailable]=useState(false);
+ const [price,setPrice]=useState(""),[budget,setBudget]=useState(event.priceCents===null?"":String(event.priceCents/100));
+ const cents=(value:string)=>value.trim()===""?null:Math.round(Number(value)*100);
+ const details={...event,location,city,description,priceCents:cents(price)};
+ const check={available,capacity:capacity.trim()===""?null:Number(capacity),budgetCents:cents(budget)};
+ const blockers=replacementBlockers(event,details,check,count);
+ function submit(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();
+  if(!busy&&slotEligible&&!blockers.length)propose(details,check);
+ }
+ return <section className="group-outbox" aria-labelledby={id}>
+  <p className="label">Organizer review</p><h2 id={id}>Keep the original time</h2>
+  <p>{originalTime} (Lisbon time) · Room for {count} · Original: {cost(event.priceCents)}</p>
+  <p>Search results are leads, not confirmed offers. Enter what you verified with the venue. Opening a vote does not book it or reuse approvals.</p>
+  {!slotEligible&&<p role="status">The original time no longer meets the group rules or leaves too little time to vote. Start a new draft and choose another time.</p>}
+  {slotEligible&&<form className="event-form" onSubmit={submit}>
+   <label>Replacement venue<input required maxLength={140} value={location} onChange={e=>{setLocation(e.target.value);setAvailable(false);setCapacity("");setPrice("");}}/></label>
+   <label>City<input required maxLength={80} value={city} onChange={e=>{setCity(e.target.value);setAvailable(false);setCapacity("");setPrice("");}}/></label>
+   <label>Verified capacity<input required type="number" step="1" min="1" max="100000" value={capacity} onChange={e=>setCapacity(e.target.value)}/></label>
+   <label>Quoted price per person (EUR)<input required type="number" step=".01" min="0" max="100000" value={price} onChange={e=>setPrice(e.target.value)}/></label>
+   <label>Maximum price per person (EUR)<input required type="number" step=".01" min="0" max="100000" value={budget} onChange={e=>setBudget(e.target.value)}/></label>
+   <label><input type="checkbox" checked={available} onChange={e=>setAvailable(e.target.checked)}/> The venue verified the original time</label>
+   <label className="full">Description<textarea required maxLength={600} rows={2} value={description} onChange={e=>setDescription(e.target.value)}/></label>
+   <div className="full" aria-live="polite">{blockers.length?<ul>{blockers.map(b=><li key={b}>{b}</li>)}</ul>:
+    <p>Ready to open a fresh vote. No votes carry over.</p>}</div>
+   <div className="actions full"><button className="primary" type="submit" disabled={busy||!!blockers.length}>Open fresh vote at the original time</button></div>
+  </form>}
  </section>;
 }
 export function SuggestionPanel({options,busy,canPick,pick}:{options:RankedAlternative[];busy:boolean;canPick:boolean;pick:(id:string)=>void}){

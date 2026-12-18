@@ -4,6 +4,52 @@ import {rankAlternatives,fixtureAlternatives,initialDetails,eventDetails} from "
 import {GroupStore,decodeGroup} from "../dist/group.mjs";
 
 const run=(g,type,body={})=>g.dispatch(decodeGroup({type,revision:g.snapshot().revision,...body}));
+const checkedDetails={...initialDetails(),location:"Demo Replacement Studio",priceCents:600};
+const checkedVenue={available:true,capacity:25,budgetCents:600};
+function cancelledRound(g){
+ run(g,"configure",{config:{count:25,minimum:12,required:["m01","m02"],hours:48}});
+ const p=run(g,"propose",{slotId:"thu"}).proposal;
+ run(g,"simulate");
+ for(const memberId of ["m01","m02"])run(g,"vote",{proposalId:p.id,memberId,vote:"yes"});
+ assert.equal(run(g,"confirm",{proposalId:p.id}).proposal.status,"confirmed");
+ return run(g,"cancel",{proposalId:p.id});
+}
+test("checked recovery blocks unverified or insufficient offers without changing the cancelled event",()=>{
+ const g=new GroupStore(), before=cancelledRound(g), proposalId=before.proposal.id;
+ for(const [details,check,reason] of [
+  [checkedDetails,{...checkedVenue,capacity:18},/all 25/],
+  [{...checkedDetails,priceCents:null},checkedVenue,/verify the price/i],
+  [checkedDetails,{...checkedVenue,available:false},/original time/],
+  [checkedDetails,{...checkedVenue,budgetCents:null},/set a maximum/i],
+  [{...checkedDetails,priceCents:601},checkedVenue,/above the stated budget/],
+  [before.event,checkedVenue,/different venue/],
+ ]){
+  assert.throws(()=>run(g,"replacement-propose",{proposalId,details,check}),reason);
+  assert.deepEqual(g.snapshot(),before);
+ }
+ const next=run(g,"replacement-propose",{proposalId,details:checkedDetails,check:checkedVenue});
+ assert.notEqual(next.proposal.id,proposalId);
+ assert.equal(next.proposal.replaces,proposalId);
+ assert.equal(next.proposal.start,before.proposal.start);
+ assert.equal(next.proposal.yes,0);
+ assert.equal(next.proposal.no,0);
+ assert.equal(next.proposal.pending,25);
+ assert.equal(next.proposal.reminderCount,0);
+ assert.equal(next.noticeLinked,false);
+ assert.equal(next.event.location,checkedDetails.location);
+ assert.throws(()=>run(g,"replacement-propose",{proposalId,details:checkedDetails,check:checkedVenue}),/cancelled proposal changed/);
+});
+test("checked recovery refuses an expired voting window, a new conflict, and stale review",()=>{
+ for(const mode of ["late","conflict"]){
+  const g=new GroupStore(), canceled=cancelledRound(g);
+  const payload={proposalId:canceled.proposal.id,details:checkedDetails,check:checkedVenue};
+  if(mode==="late")for(let i=0;i<4;i++)run(g,"advance");
+  else run(g,"availability",{memberId:"m01",slotId:"thu",available:false});
+  assert.throws(()=>g.dispatch(decodeGroup({type:"replacement-propose",revision:canceled.revision,...payload})),/Refresh/);
+  assert.throws(()=>run(g,"replacement-propose",payload),mode==="late"?/not enough time/:/no longer meets/);
+  assert.equal(g.snapshot().proposal.status,"cancelled");
+ }
+});
 test("replacement ranking excludes small, other-city and unrelated listings; shows price difference",()=>{
  const a=fixtureAlternatives(initialDetails(),30);
  assert(a[0].sharedTerms.includes("coffee"));

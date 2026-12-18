@@ -1,4 +1,5 @@
 import {createServer} from "node:http";
+import {randomUUID} from "node:crypto";
 import type {IncomingMessage,ServerResponse} from "node:http";
 import {readFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
@@ -20,7 +21,7 @@ export {GooglePlacesSearch} from "./places-search";
 import {CancellationSearch} from "./cancellation-search";
 import {CalendarNoticeReview,parseNotice,inviteReference,checkCancellation} from "./calendar-notice";
 
-export function createApp(ledgerFile?:string,groupFile?:string,identities=new Identities(),memberFile?:string,memberStore?:GroupRepository,calendar=new GoogleCalendar(),model=new ModelInterpreter(),mailFile?:string,search=new TavilySearch(),places=new GooglePlacesSearch(),ready:()=>Promise<boolean>=async()=>true,cancellationFile?:string){
+export function createApp(ledgerFile?:string,groupFile?:string,identities=new Identities(),memberFile?:string,memberStore?:GroupRepository,calendar=new GoogleCalendar(),model=new ModelInterpreter(),mailFile?:string,search=new TavilySearch(),places=new GooglePlacesSearch(),ready:()=>Promise<boolean>=async()=>true,cancellationFile?:string,staging=false){
   const cancellations=new CancellationSearch(places,cancellationFile);
   const noticeReviews=new CalendarNoticeReview();
   const engine=new RoundStore(ledgerFile);
@@ -44,12 +45,22 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
     return value as Record<string,unknown>;
   }
   const server=createServer(async(req,res)=>{
+    const path=(req.url??"/").split("?")[0]??"/";
+    if(staging&&path!=="/healthz"){
+      const id=randomUUID(),start=performance.now();
+      const route=path.startsWith("/api/v1/auth/")?"auth":path.startsWith("/api/v1/pilot")?"pilot":
+        path.startsWith("/api/v1/group")?"group":path.startsWith("/api/v1/calendar/")?"calendar":"other";
+      res.setHeader("X-Request-Id",id);
+      res.setHeader("Cache-Control","no-store");
+      res.once("finish",()=>console.log(JSON.stringify({event:"http_response",requestId:id,route,
+        method:req.method==="GET"?"GET":req.method==="POST"?"POST":"other",status:res.statusCode,
+        durationMs:Math.round(performance.now()-start)})));
+    }
     res.setHeader("Content-Security-Policy","default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     res.setHeader("X-Content-Type-Options","nosniff");
     res.setHeader("Referrer-Policy","no-referrer");
     try{
       if(!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(req.headers.host??""))return json(res,403,{error:"Localhost only."});
-      const path=(req.url??"/").split("?")[0]??"/";
       if(path==="/healthz"&&req.method==="GET"){
         let healthy=false;
         try{healthy=await ready();}catch{/* do not expose dependency details */}
@@ -245,7 +256,7 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
           if(body.memberId!==undefined&&body.memberId!==actor.memberId)throw new RuleError(403,"You can act only for your own member account.");
           await pilot.dispatch(decodeGroup({...body,memberId:actor.memberId}));
         }else{
-          if(actor.role!=="organizer"||!["propose","confirm","details","cancel","alternative","replacement-details"].includes(String(body.type)))
+          if(actor.role!=="organizer"||!["propose","confirm","details","cancel","alternative","replacement-details","replacement-propose"].includes(String(body.type)))
             throw new RuleError(403,"This action is not available in the account-backed group.");
           const command=decodeGroup(body);
           if(command.type==="confirm"){
@@ -317,9 +328,14 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
   return server;
 }
 if(!process.env.FAIRSLOT_TEST){
-  const search=new TavilySearch(await tavilyKey(new URL("../.env",import.meta.url)));
+  const staging=process.env.FAIRSLOT_STAGING==="1";
+  if(staging&&(!process.env.FAIRSLOT_DATABASE_URL||process.env.FAIRSLOT_CONTAINER!=="1"||
+    ["TAVILY_API_KEY","GOOGLE_MAPS_API_KEY","FAIRSLOT_GOOGLE_CLIENT_ID","FAIRSLOT_GOOGLE_CLIENT_SECRET",
+     "FAIRSLOT_MODEL_OPENAI_KEY","FAIRSLOT_PLACES_SECRET","FAIRSLOT_DUMMY_MAIL"].some(k=>process.env[k])))
+    throw new Error("Private staging requires Compose Postgres and all external integrations disabled.");
+  const search=new TavilySearch(staging?undefined:await tavilyKey(new URL("../.env",import.meta.url)));
   const inContainer=process.env.FAIRSLOT_CONTAINER==="1";
-  const placesKey=inContainer
+  const placesKey=staging?undefined:inContainer
     ?process.env.FAIRSLOT_PLACES_SECRET==="1"?(await readFile("/run/secrets/google_maps_api_key","utf8")).trim():undefined
     :await searchKey(new URL("../.env",import.meta.url),"GOOGLE_MAPS_API_KEY");
   const places=new GooglePlacesSearch(placesKey);
@@ -327,5 +343,5 @@ if(!process.env.FAIRSLOT_TEST){
   const pool=url?localPool(url):undefined;
   const storage=pool?new PgGroupStore(pool):undefined;
   const ready=async()=>!pool||Boolean((await pool.query("SELECT to_regclass('public.fairslot_group_events') IS NOT NULL AND to_regclass('public.fairslot_group_heads') IS NOT NULL AS ready")).rows[0]?.ready);
-  createApp(fileURLToPath(new URL("../.fairslot-state/round.json",import.meta.url)),fileURLToPath(new URL("../.fairslot-state/group.json",import.meta.url)),new Identities(fileURLToPath(new URL("../.fairslot-state/accounts.json",import.meta.url))),fileURLToPath(new URL("../.fairslot-state/member-round.json",import.meta.url)),storage,undefined,undefined,process.env.FAIRSLOT_DUMMY_MAIL==="1"?fileURLToPath(new URL("../.fairslot-state/capture-log.json",import.meta.url)):undefined,search,places,ready,fileURLToPath(new URL("../.fairslot-state/cancellation-search.json",import.meta.url))).listen(Number(process.env.PORT??"4178"),process.env.FAIRSLOT_CONTAINER==="1"?"0.0.0.0":"127.0.0.1",()=>console.log("FairSlot running on http://127.0.0.1:"+(process.env.PORT??"4178")));
+  createApp(fileURLToPath(new URL("../.fairslot-state/round.json",import.meta.url)),fileURLToPath(new URL("../.fairslot-state/group.json",import.meta.url)),new Identities(fileURLToPath(new URL("../.fairslot-state/accounts.json",import.meta.url))),fileURLToPath(new URL("../.fairslot-state/member-round.json",import.meta.url)),storage,undefined,undefined,process.env.FAIRSLOT_DUMMY_MAIL==="1"?fileURLToPath(new URL("../.fairslot-state/capture-log.json",import.meta.url)):undefined,search,places,ready,fileURLToPath(new URL("../.fairslot-state/cancellation-search.json",import.meta.url)),staging).listen(Number(process.env.PORT??"4178"),process.env.FAIRSLOT_CONTAINER==="1"?"0.0.0.0":"127.0.0.1",()=>console.log("FairSlot running on http://127.0.0.1:"+(process.env.PORT??"4178")));
 }

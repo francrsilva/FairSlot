@@ -8,6 +8,8 @@
     "start": "node dist/server.mjs",
     "rehearse": "npm run build && node scripts/rehearse-pilot.mjs",
     "docker:maps": "node scripts/docker-maps.mjs",
+    "docker:staging": "node scripts/docker-staging.mjs",
+    "docker:staging:smoke": "node scripts/smoke-staging.mjs",
     "invite": "node dist/issue-invite.mjs",
     "db:migrate": "node dist/migrate-db.mjs",
     "mcp": "node dist/mcp.mjs",

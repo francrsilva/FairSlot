@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Deploy only a tested FairSlot main revision to private staging",
+  "parameters": {
+    "Revision": {
+      "type": "String",
+      "description": "Full lowercase GitHub commit SHA",
+      "allowedPattern": "^[0-9a-f]{40}$",
+      "interpolationType": "ENV_VAR"
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "deployFairSlot",
+      "inputs": {
+        "timeoutSeconds": "720",
+        "runCommand": [
+          "set -eu",
+          "exec /usr/local/sbin/fairslot-deploy-staging \"$SSM_Revision\""
+        ]
+      }
+    }
+  ]
+}

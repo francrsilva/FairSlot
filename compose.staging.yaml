@@ -1,0 +1,62 @@
+name: fairslot-staging
+x-app: &app
+  image: fairslot-staging:local
+  build: .
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment:
+    FAIRSLOT_CONTAINER: "1"
+    FAIRSLOT_STAGING: "1"
+    FAIRSLOT_DATABASE_URL: postgresql://fairslot:${FAIRSLOT_STAGING_DB_PASSWORD:?Use the staging script}@postgres:5432/fairslot
+  networks: [database]
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "2"
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: fairslot
+      POSTGRES_USER: fairslot
+      POSTGRES_PASSWORD: ${FAIRSLOT_STAGING_DB_PASSWORD:?Use the staging script}
+    volumes:
+      - staging-db:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fairslot -d fairslot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    command: ["node", "dist/migrate-db.mjs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  app:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # The second network allows a host-loopback mapping, not a public listener.
+    networks: [database, loopback]
+    ports:
+      - "127.0.0.1:${FAIRSLOT_STAGING_PORT:-4182}:4178"
+    volumes:
+      - staging-state:/app/.fairslot-state
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4178/healthz',{signal:AbortSignal.timeout(2500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+networks:
+  database:
+    internal: true
+  loopback: {}
+volumes:
+  staging-db:
+  staging-state:

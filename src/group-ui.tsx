@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from "react";
 import type {GroupSnapshot} from "./group";
 import type {Actor} from "./identity";
-import {EventPanel,SuggestionPanel,WebReplacementSearch} from "./event-ui";
+import {EventPanel,SuggestionPanel,VenueRecovery,WebReplacementSearch} from "./event-ui";
 import {CalendarTools} from "./calendar-ui";
 import {PlannerPanel} from "./planner-ui";
 import {PlaceFinder,CancellationAlternatives} from "./places-ui";
@@ -81,6 +81,7 @@ export function LargeGroup({account,onSignOut}:{account?:Actor;onSignOut?:()=>vo
        <div className="status" role="status">
          {!p?<><b>No proposal yet</b><span>Pick an eligible slot to open a vote.</span></>:<>
           <b>{p.status==="confirmed"?"Confirmed in sandbox":p.status==="cancelled"?"Event cancelled":when(p.start)}</b>
+          {p.replaces&&<span>Replacement venue checked by the organizer; new vote.</span>}
           <span>{p.yes} yes / {p.minimum} required · {p.no} no · {p.pending} pending</span>
           {p.status==="open"&&<span>{p.requiredPending?String(p.requiredPending)+" required attendees still need to approve.":"All required attendees approved."}</span>}
           <span>{p.status==="open"?"Vote by "+when(p.deadline):p.status==="stale"?"Availability changed. Old votes cannot be reused.":p.status==="expired"?"Deadline passed. Start a new proposal.":p.status==="declined"?"A required attendee declined. Pick another time.":p.status==="cancelled"?"Previous approvals and reminders no longer apply.":"No real calendar invitation was created."}</span>
@@ -106,10 +107,13 @@ export function LargeGroup({account,onSignOut}:{account?:Actor;onSignOut?:()=>vo
    {p?.status==="cancelled"&&manages&&<CancellationAlternatives key={p.id} api={api} proposalId={p.id}/>}
    {p?.status==="cancelled"&&<SuggestionPanel options={s.alternatives} busy={busy} canPick={manages} pick={candidateId=>void act("alternative",{candidateId})}/>}
    {p?.status==="cancelled"&&manages&&<WebReplacementSearch key={p.id+":"+s.revision} api={api} revision={s.revision} proposalId={p.id} event={s.event} count={s.config.count}/>}
+   {p?.status==="cancelled"&&manages&&<VenueRecovery key={p.id} event={s.event} count={s.config.count}
+    originalTime={when(p.start)} slotEligible={s.slots.some(slot=>slot.id===p.slotId)} busy={busy}
+    propose={(details,check)=>void act("replacement-propose",{proposalId:p.id,details,check})}/>}
    {p?.status==="cancelled"&&manages&&(manualFor===p.id?
     <EventPanel key={p.id} value={{title:"",location:"",city:s.event.city,description:"",priceCents:null}} editable busy={busy} startEditing
       onDiscard={()=>setManualFor(null)} save={details=>{setManualFor(null);void act("replacement-details",{details,proposalId:p.id});}}/>:
-    <button className="ghost" disabled={busy} onClick={()=>setManualFor(p.id)}>Enter a replacement manually</button>)}
+    <button className="ghost" disabled={busy} onClick={()=>setManualFor(p.id)}>Start a separate replacement draft</button>)}
    <PlannerPanel signedIn={!!account} revision={s.revision}/>
    {manages&&<PlaceFinder api={api}/>}
    {!account&&<section className="group-outbox" aria-labelledby="outbox-title">

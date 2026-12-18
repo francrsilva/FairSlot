@@ -30,6 +30,28 @@ export function eventDetails(value:unknown):EventDetails{
    city:asText(r.city,"City",80),description:asText(r.description,"Description",600),priceCents:price as number|null,...(replacementSearch?{replacementSearch}:{})};
 }
 const normal=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
+export type ReplacementCheck={available:boolean;capacity:number|null;budgetCents:number|null};
+export function replacementCheck(value:unknown):ReplacementCheck{
+ if(!value||typeof value!=="object"||Array.isArray(value))throw new RuleError(400,"Replacement checks are required.");
+ const {available,capacity,budgetCents}=value as Record<string,unknown>;
+ if(typeof available!=="boolean"||
+    (capacity!==null&&(typeof capacity!=="number"||!Number.isSafeInteger(capacity)||capacity<1||capacity>100000))||
+    (budgetCents!==null&&(typeof budgetCents!=="number"||!Number.isSafeInteger(budgetCents)||budgetCents<0||budgetCents>10000000)))
+  throw new RuleError(400,"Provide valid availability, capacity and budget checks.");
+ return {available,capacity:capacity as number|null,budgetCents:budgetCents as number|null};
+}
+export function replacementBlockers(origin:EventDetails,details:Pick<EventDetails,"location"|"priceCents">,check:ReplacementCheck,count:number):string[]{
+ const blockers:string[]=[];
+ if(!details.location.trim())blockers.push("Enter the replacement location.");
+ else if(normal(details.location)===normal(origin.location))blockers.push("Choose a different venue.");
+ if(!check.available)blockers.push("Verify availability for the original time.");
+ if(check.capacity===null)blockers.push("Verify the venue capacity.");
+ else if(check.capacity<count)blockers.push("The venue needs room for all "+count+" people.");
+ if(details.priceCents===null)blockers.push("Verify the price per person (enter 0 if free).");
+ if(check.budgetCents===null)blockers.push("Set a maximum price per person.");
+ else if(details.priceCents!==null&&details.priceCents>check.budgetCents)blockers.push("The quote is above the stated budget.");
+ return blockers;
+}
 const cityKey=(s:string)=>normal(s)==="lisboa"?"lisbon":normal(s);
 const words=(s:string)=>new Set((normal(s).match(/[a-z0-9]+/g)??[]).filter(w=>w.length>=4&&
  !["with","over","from","this","that","their","have","will","event","group"].includes(w)));

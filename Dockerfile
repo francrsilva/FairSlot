@@ -12,7 +12,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY db/ db/
+COPY --chown=node:node db/ db/
 RUN mkdir -p /app/.fairslot-state \
  && touch /app/.fairslot-state/.volume \
  && chown -R node:node /app/.fairslot-state

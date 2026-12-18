@@ -1,7 +1,7 @@
 import {RuleError} from "./domain";
 import {loadEvents,saveEvents} from "./store";
-import {eventDetails,initialDetails,fixtureAlternatives} from "./alternatives";
-import type {EventDetails} from "./alternatives";
+import {eventDetails,initialDetails,fixtureAlternatives,replacementBlockers,replacementCheck} from "./alternatives";
+import type {EventDetails,ReplacementCheck} from "./alternatives";
 import type {NoticeReference} from "./calendar-notice";
 
 const HOUR=3600000;
@@ -10,7 +10,7 @@ type Vote="yes"|"no";
 type Status="open"|"declined"|"stale"|"expired"|"confirmed"|"cancelled";
 type Participant={id:string;name:string;reminders:boolean;burden:number};
 type Time={id:string;start:number;busy:string[];cost:string[]};
-type Proposal={id:string;slotId:string;deadline:number;minimum:number;required:string[];votes:Map<string,Vote>;status:Status};
+type Proposal={id:string;slotId:string;deadline:number;minimum:number;required:string[];votes:Map<string,Vote>;status:Status;replaces?:string};
 export type Mail={id:string;proposalId:string;to:string;subject:string;body:string;preparedAt:string};
 type Config={count:number;minimum:number;required:string[];hours:number};
 export type GroupCommand=
@@ -21,6 +21,7 @@ export type GroupCommand=
   | {type:"notice-link";revision:number;proposalId:string;ref:NoticeReference}
   | {type:"alternative";revision:number;candidateId:string}
   | {type:"replacement-details";revision:number;proposalId:string;details:EventDetails}
+  | {type:"replacement-propose";revision:number;proposalId:string;details:EventDetails;check:ReplacementCheck}
   | {type:"configure";revision:number;config:Config}
   | {type:"propose"|"conflict";revision:number;slotId:string}
   | {type:"vote";revision:number;proposalId:string;memberId:string;vote:Vote}
@@ -65,6 +66,7 @@ export function decodeGroup(raw:unknown):GroupCommand{
   }
   case "cancel":return {type:r.type,revision,proposalId:str("proposalId")};
   case "replacement-details":return {type:r.type,revision,proposalId:str("proposalId"),details:eventDetails(r.details)};
+  case "replacement-propose":return {type:r.type,revision,proposalId:str("proposalId"),details:eventDetails(r.details),check:replacementCheck(r.check)};
   case "alternative":return {type:r.type,revision,candidateId:str("candidateId")};
   case "configure":{
     const c=r.config;
@@ -151,6 +153,7 @@ class GroupRound{
      slots,first:[...slots].sort(compareStart)[0]?.id??null,
      recommendation:slots[0]?.id??null,
      proposal:p?{id:p.id,slotId:p.slotId,start:iso(this.lookup(p.slotId).start),status:p.status,deadline:iso(p.deadline),
+       replaces:p.replaces??null,
        yes:this.yes(p),pending,no:p.votes.size-this.yes(p),minimum:p.minimum,requiredPending,
        ready:p.status==="open"&&this.yes(p)>=p.minimum&&!requiredPending&&this.now<p.deadline,
        reminderAt:iso(p.deadline-24*HOUR),reminderCount,eligibleReminders}:null,
@@ -190,6 +193,20 @@ class GroupRound{
         for(const m of this.members)if(p.votes.get(m.id)==="yes"&&slot.cost.includes(m.id))m.burden--;
       }
       p.status="cancelled";break;
+    }
+    case "replacement-propose":{
+      if(old?.status!=="cancelled"||old.id!==c.proposalId)deny("This cancelled proposal changed. Refresh and retry.");
+      const previous=old??deny("This proposal cannot be replaced.");
+      const blockers=replacementBlockers(this.info,c.details,c.check,this.cfg.count);
+      if(blockers.length)deny(blockers.join(" "));
+      const slot=this.lookup(previous.slotId);
+      if(slot.start<=this.now+this.cfg.hours*HOUR)deny("There is not enough time for a fresh vote at the original time. Choose another time.");
+      if(!this.valid(slot))deny("The original time no longer meets the group rules. Choose another time.");
+      this.info={...c.details};
+      this.p={id:"round-"+(++this.serial),slotId:slot.id,deadline:this.now+this.cfg.hours*HOUR,
+        minimum:this.cfg.minimum,required:[...this.cfg.required],votes:new Map(),status:"open",replaces:previous.id};
+      this.rejected.clear();
+      break;
     }
     case "replacement-details":{
       if(old?.status!=="cancelled"||old.id!==c.proposalId)deny("This cancelled proposal changed. Refresh and retry.");
