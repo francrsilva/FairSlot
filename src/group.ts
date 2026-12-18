@@ -41,6 +41,8 @@ const times=():Time[]=>[
  {id:"fri",start:Date.UTC(2027,0,15,19),busy:[],cost:["m05","m07"]},
 ];
 const iso=(n:number)=>new Date(n).toISOString();
+const compareStart=(a:{start:string;id:string},b:{start:string;id:string})=>
+ Date.parse(a.start)-Date.parse(b.start)||(a.id<b.id?-1:a.id>b.id?1:0);
 const deny=(m:string):never=>{throw new RuleError(409,m);};
 
 export function decodeGroup(raw:unknown):GroupCommand{
@@ -130,7 +132,7 @@ class GroupRound{
      id:s.id,start:iso(s.start),available:this.members.filter(m=>!this.busy(s,m.id)).length,
      peak:Math.max(...this.members.map(m=>m.burden+Number(s.cost.includes(m.id)))),
      added:s.cost.filter(m=>this.members.some(x=>x.id===m)).length,
-   })).sort((a,b)=>a.peak-b.peak||a.added-b.added||a.start.localeCompare(b.start));
+   })).sort((a,b)=>a.peak-b.peak||a.added-b.added||compareStart(a,b));
  }
  private due(p:Proposal){return this.now>=p.deadline-24*HOUR&&this.now<p.deadline;}
  snapshot(memberId?:string){
@@ -146,7 +148,7 @@ class GroupRound{
      noticeRef:p&&this.notice?.proposalId===p.id?{...this.notice.ref}:null,
      alternatives:p?.status==="cancelled"?fixtureAlternatives(this.info,this.cfg.count):[],config:{...this.cfg,required:[...this.cfg.required]},
      members:this.members.map(({id,name,reminders})=>({id,name,reminders})),
-     slots,first:[...slots].sort((a,b)=>a.start.localeCompare(b.start))[0]?.id??null,
+     slots,first:[...slots].sort(compareStart)[0]?.id??null,
      recommendation:slots[0]?.id??null,
      proposal:p?{id:p.id,slotId:p.slotId,start:iso(this.lookup(p.slotId).start),status:p.status,deadline:iso(p.deadline),
        yes:this.yes(p),pending,no:p.votes.size-this.yes(p),minimum:p.minimum,requiredPending,

@@ -62,10 +62,10 @@ merchant webhook. The localhost prototype is not a public deployment.
 | TypeScript suite | 48 passed by default; 6 opt-in cases skipped in the baseline |
 | Planner golden cases | 36 / 36 against expected answers; not an LLM-as-judge benchmark |
 | Separate Postgres + Mailpit checks | 8 passed, including 29 simultaneous votes and one dummy capture without duplication |
-| Rust | 6 CLI tests; 7 synthetic boards matched TypeScript on scores, ordering and earliest feasible option |
+| Rust | 6 CLI tests; 9 synthetic boards cover scores, ordering and earliest feasible option, including same-time ties |
 
-The Rust comparison excludes equal-start slots: TypeScript preserves input
-order for a full tie while Rust uses slot ID. These are engineering checks on
+For same-time slots, both rankers use the slot ID as the final tie-breaker.
+These are engineering checks on
 synthetic inputs, not evidence from a real-member pilot.
 
 ### Reproduce the checks

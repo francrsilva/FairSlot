@@ -35,4 +35,25 @@ jobs:
       - run: npm run build
       - run: npm run db:migrate
       - run: npm test
-
+      - name: Evaluate planner golden cases
+        run: node scripts/eval.mjs
+      - name: Rehearse 20- and 30-person synthetic pilots
+        run: node scripts/rehearse-pilot.mjs
+  rust-parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Test and build Rust CLI
+        run: |
+          cargo +1.100.1 test --locked --manifest-path rust/fairslot-ranking/Cargo.toml
+          cargo +1.100.1 build --locked --manifest-path rust/fairslot-ranking/Cargo.toml
+      - name: Compare live TypeScript fixture snapshots against Rust
+        run: FAIRSLOT_RANKER_BIN="$PWD/rust/fairslot-ranking/target/debug/fairslot-ranking" node scripts/check-rust-parity.mjs

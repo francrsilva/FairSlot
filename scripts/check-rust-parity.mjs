@@ -11,8 +11,6 @@ async function makeFixtures(){
   // this test adapter does not add a production endpoint or export the real ledger.
   const snapshot=g.snapshot(),state=g.state;
   const members=state.members,slots=state.slots;
-  assert.equal(new Set(slots.map(s=>s.start)).size,slots.length,
-    "Equal starts are out of scope: TypeScript preserves input order; Rust compares IDs.");
   for(const s of slots)assert.equal(new Set(s.cost).size,s.cost.length);
   const input={version:1,priorBurden:members.map(m=>m.burden),
    slots:slots.map(s=>({id:s.id,startEpochMs:s.start,feasible:state.valid(s),
@@ -44,6 +42,27 @@ async function makeFixtures(){
  for(let i=0;i<8;i++)step(conflicts,"advance");
  assert.equal(conflicts.snapshot().slots.length,0);
  capture("no eligible slots after deadline",conflicts);
+
+ // Insert candidates out of ID order, with the same UTC start. ASCII order is
+ // deliberate: case and separators must not depend on the machine's locale.
+ const equalStarts=new GroupStore();
+ const start=equalStarts.state.slots[0].start;
+ equalStarts.state.slots=[
+  {id:"slot_a",start,busy:[],cost:[]},
+  {id:"slot-a",start,busy:[],cost:[]},
+  {id:"SlotA",start,busy:[],cost:[]},
+ ];
+ const tied=equalStarts.snapshot();
+ assert.deepEqual(tied.slots.map(s=>s.id),["SlotA","slot-a","slot_a"]);
+ assert.equal(tied.first,"SlotA");
+ capture("same start and burden: ASCII slot ID decides",equalStarts);
+
+ // The baseline and the fairness recommendation must remain distinct.
+ equalStarts.state.slots[2].cost=["m01"];
+ const unequal=equalStarts.snapshot();
+ assert.equal(unequal.first,"SlotA");
+ assert.equal(unequal.recommendation,"slot-a");
+ capture("same start, different burden: scores precede ID",equalStarts);
  return fixtures;
 }
 
