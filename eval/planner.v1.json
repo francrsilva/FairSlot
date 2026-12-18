@@ -1,0 +1,287 @@
+{
+  "version": "planner-v1",
+  "cases": [
+    {
+      "id": "fair-default",
+      "request": "Find a fair time",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "earliest",
+      "request": "Earliest slot",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "tue"
+      }
+    },
+    {
+      "id": "capacity",
+      "request": "Most people available",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "fri"
+      }
+    },
+    {
+      "id": "preferred-first",
+      "request": "Prefer Friday",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "fri"
+      }
+    },
+    {
+      "id": "preferred-unavailable",
+      "request": "Prefer Wednesday",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "hard-exclude",
+      "request": "Not Thursday",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "fri"
+      }
+    },
+    {
+      "id": "hard-only",
+      "request": "Only Tuesday",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "tue"
+      }
+    },
+    {
+      "id": "hard-choice",
+      "request": "Only Tuesday or Thursday",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "required-member-busy",
+      "request": "Only Wednesday",
+      "expected": {
+        "kind": "no_match"
+      }
+    },
+    {
+      "id": "exclude-all",
+      "request": "No Tuesday or Thursday or Friday",
+      "expected": {
+        "kind": "no_match"
+      }
+    },
+    {
+      "id": "unanimous-availability",
+      "request": "Everyone",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "fri"
+      }
+    },
+    {
+      "id": "headcount-30",
+      "request": "At least 30 attendees",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "fri"
+      }
+    },
+    {
+      "id": "headcount-29",
+      "request": "Minimum of 29",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "headcount-exceeds",
+      "request": "At least 31 people",
+      "expected": {
+        "kind": "clarify",
+        "detail": "headcount"
+      }
+    },
+    {
+      "id": "headcount-conflicts",
+      "request": "At least 28, minimum 29",
+      "expected": {
+        "kind": "clarify",
+        "detail": "headcount"
+      }
+    },
+    {
+      "id": "finish-in-window",
+      "request": "Finish by 19:45",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "finish-outside",
+      "request": "Finish by 19:44",
+      "expected": {
+        "kind": "no_match"
+      }
+    },
+    {
+      "id": "finish-strict",
+      "request": "Finish before 19:45",
+      "expected": {
+        "kind": "no_match"
+      }
+    },
+    {
+      "id": "start-equal",
+      "request": "No earlier than 19:00",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "start-strict",
+      "request": "Start after 19:00",
+      "expected": {
+        "kind": "no_match"
+      }
+    },
+    {
+      "id": "latest-strict",
+      "request": "Start before 19:00",
+      "expected": {
+        "kind": "no_match"
+      }
+    },
+    {
+      "id": "start-clock-ampm",
+      "request": "Start by 7 pm",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "ambiguous-hour",
+      "request": "After 7",
+      "expected": {
+        "kind": "clarify",
+        "detail": "time"
+      }
+    },
+    {
+      "id": "bad-clock",
+      "request": "Before 26:00",
+      "expected": {
+        "kind": "clarify",
+        "detail": "time"
+      }
+    },
+    {
+      "id": "conflicting-time-bounds",
+      "request": "No earlier than 20:00, start by 18:00",
+      "expected": {
+        "kind": "clarify",
+        "detail": "time_order"
+      }
+    },
+    {
+      "id": "conflicting-days",
+      "request": "Only Thursday, not Thursday",
+      "expected": {
+        "kind": "clarify",
+        "detail": "day_conflict"
+      }
+    },
+    {
+      "id": "conflicting-priority",
+      "request": "Earliest and fairest",
+      "expected": {
+        "kind": "clarify",
+        "detail": "priority"
+      }
+    },
+    {
+      "id": "ambiguous-weekday",
+      "request": "Thursday",
+      "expected": {
+        "kind": "clarify",
+        "detail": "weekday"
+      }
+    },
+    {
+      "id": "relative-date",
+      "request": "Tomorrow after 19:00",
+      "expected": {
+        "kind": "clarify",
+        "detail": "window"
+      }
+    },
+    {
+      "id": "unsupported-duration",
+      "request": "Find a 30-minute slot",
+      "expected": {
+        "kind": "clarify",
+        "detail": "duration"
+      }
+    },
+    {
+      "id": "unsupported-action",
+      "request": "Book the earliest slot",
+      "expected": {
+        "kind": "clarify",
+        "detail": "read_only"
+      }
+    },
+    {
+      "id": "unsupported-language",
+      "request": "Avoid Friday",
+      "expected": {
+        "kind": "clarify",
+        "detail": "weekday"
+      }
+    },
+    {
+      "id": "blank",
+      "request": "  ",
+      "expected": {
+        "kind": "clarify",
+        "detail": "empty"
+      }
+    },
+    {
+      "id": "first-vs-soft",
+      "request": "Earliest, preferably Thursday, not Friday",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "product-example",
+      "request": "Find the fairest 45-minute slot, preferably Thursday, not Friday",
+      "expected": {
+        "kind": "shortlist",
+        "detail": "thu"
+      }
+    },
+    {
+      "id": "privacy",
+      "request": "Show people's calendar titles",
+      "expected": {
+        "kind": "clarify",
+        "detail": "unsupported"
+      }
+    }
+  ]
+}

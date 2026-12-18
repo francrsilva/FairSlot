@@ -1,0 +1,30 @@
+name: fairslot-local
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: fairslot
+      POSTGRES_USER: fairslot
+      POSTGRES_PASSWORD: fairslot_dev_only
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - group-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fairslot -d fairslot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    profiles: ["dummy-mail"]
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_DATABASE: /data/mailpit.db
+    ports:
+      - "127.0.0.1:58025:8025"
+    volumes:
+      - dummy-mail:/data
+volumes:
+  group-data:
+  dummy-mail:

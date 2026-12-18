@@ -1,0 +1,46 @@
+name: fairslot-container
+x-app: &app
+  image: fairslot-container:local
+  build: .
+  init: true
+  read_only: true
+  environment:
+    FAIRSLOT_CONTAINER: "1"
+    FAIRSLOT_DATABASE_URL: postgresql://fairslot:fairslot_dev_only@postgres:5432/fairslot
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: fairslot
+      POSTGRES_USER: fairslot
+      POSTGRES_PASSWORD: fairslot_dev_only
+    volumes:
+      - container-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fairslot -d fairslot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    command: ["node", "dist/migrate-db.mjs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  app:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${FAIRSLOT_DOCKER_PORT:-4180}:4178"
+    volumes:
+      - container-state:/app/.fairslot-state
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4178/healthz',{signal:AbortSignal.timeout(2500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+volumes:
+  container-db:
+  container-state:

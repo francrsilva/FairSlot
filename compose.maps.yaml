@@ -1,0 +1,14 @@
+services:
+  app:
+    # Desktop Compose writes environment-backed secrets at container creation.
+    # Only this profile needs a writable root; the app still runs as node.
+    read_only: false
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      FAIRSLOT_PLACES_SECRET: "1"
+    secrets:
+      - google_maps_api_key
+secrets:
+  google_maps_api_key:
+    environment: GOOGLE_MAPS_API_KEY

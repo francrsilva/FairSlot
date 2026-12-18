@@ -1,0 +1,36 @@
+{
+  "name": "fairslot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "start": "node dist/server.mjs",
+    "rehearse": "npm run build && node scripts/rehearse-pilot.mjs",
+    "docker:maps": "node scripts/docker-maps.mjs",
+    "invite": "node dist/issue-invite.mjs",
+    "db:migrate": "node dist/migrate-db.mjs",
+    "mcp": "node dist/mcp.mjs",
+    "eval": "npm run build && node scripts/eval.mjs",
+    "test": "npm run build && node --test tests/flow.test.mjs tests/group.test.mjs tests/auth.test.mjs tests/event.test.mjs tests/calendar.test.mjs tests/pg.test.mjs tests/planner.test.mjs tests/model.test.mjs tests/reminder-worker.test.mjs tests/tavily.test.mjs tests/places.test.mjs tests/calendar-notice.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.15"
+  },
+  "dependencies": {
+    "@fontsource-variable/fraunces": "5.3.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "pg": "8.23.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "8.23.1",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  }
+}

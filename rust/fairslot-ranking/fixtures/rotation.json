@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "priorBurden": [7, 0],
+  "slots": [
+    {"id":"conflict","startEpochMs":1800000000000,"feasible":false,"addedBurden":[0,0]},
+    {"id":"earliest","startEpochMs":1800003600000,"feasible":true,"addedBurden":[1,0]},
+    {"id":"rotation","startEpochMs":1800007200000,"feasible":true,"addedBurden":[0,3]}
+  ]
+}
