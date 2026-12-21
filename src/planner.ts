@@ -2,7 +2,7 @@ import type {GroupSnapshot} from "./group";
 
 type Day="mon"|"tue"|"wed"|"thu"|"fri"|"sat"|"sun";
 type Mode="fair"|"earliest"|"attendance";
-type Intent={include:Day[];exclude:Day[];prefer:Day[];minAvailable:number;earliest?:number;latestStart?:number;finishBy?:number;mode:Mode};
+export type Intent={include:Day[];exclude:Day[];prefer:Day[];minAvailable:number;earliest?:number;latestStart?:number;finishBy?:number;mode:Mode};
 type Slot=GroupSnapshot["slots"][number];
 type Data=Pick<GroupSnapshot,"slots"|"config"|"revision">;
 type Trace={step:"interpret"|"filter"|"rank";detail:string};
@@ -99,17 +99,27 @@ function localTime(slot:Slot){
  return {day,minute};
 }
 
-export function plan(request:string,source:Data){
- const parsed=interpret(request,source.config.count);
+export interface PlannerObserver{
+ measure<T>(stage:"interpret"|"compare",run:()=>T):T;
+ matched(count:number):void;
+}
+export function plan(request:string,source:Data,observer?:PlannerObserver){
+ const parse=()=>interpret(request,source.config.count);
+ const parsed=observer?observer.measure("interpret",parse):parse();
  const trace:Trace[]=[{step:"interpret",detail:parsed.kind==="intent"?"Parsed scheduling constraints locally.":"Requested clarification instead of guessing."}];
  if(parsed.kind==="clarify")return {...parsed,trace,revision:source.revision};
- const t=parsed.intent;
+ const compare=()=>compareSlots(parsed.intent,source,trace,observer);
+ return observer?observer.measure("compare",compare):compare();
+}
+
+function compareSlots(t:Intent,source:Data,trace:Trace[],observer?:PlannerObserver){
  const slots=source.slots.filter(s=>{
    const l=localTime(s);
    return !t.exclude.includes(l.day)&&(!t.include.length||t.include.includes(l.day))&&s.available>=t.minAvailable&&
       (t.earliest===undefined||l.minute>=t.earliest)&&(t.latestStart===undefined||l.minute<=t.latestStart)&&
       (t.finishBy===undefined||l.minute+45<=t.finishBy);
  });
+ observer?.matched(slots.length);
  trace.push({step:"filter",detail:slots.length+" of "+source.slots.length+" eligible slots fit the request."});
  if(!slots.length)return {kind:"no_match" as const,detail:"No slot meets all hard constraints. Change one constraint; none was relaxed automatically.",trace,revision:source.revision};
  const chronological=[...slots].sort((a,b)=>a.start.localeCompare(b.start));

@@ -28,6 +28,7 @@ test("optional adapter sends only opted-in synthetic text and accepts only known
  const draft=await adapter.draft(sample,30);
  assert.equal(asks.length,1);assert.equal(draft.kind,"draft");assert.equal(draft.wording,"Prefer Thursday");
  assert.equal(draft.usage.inputTokens,50);assert.equal(draft.usage.outputTokens,12);
+ assert.deepEqual(draft.intent,{include:[],exclude:[],prefer:["thu"],minAvailable:0,mode:"fair"});
  assert(!("options" in draft));
  assert(hasObviousPrivateData("password: sample-only"));
 });
@@ -59,7 +60,11 @@ test("API requires explicit consent and returns a reviewed draft without changin
  assert.equal((await post(path,{request:"After 7",consent:true})).status,409);
  assert.equal(sent,0);
  const response=await post(path,{request:sample,consent:true});
- assert.equal(response.status,200);assert.equal((await response.json()).kind,"draft");assert.equal(sent,1);
+ assert.equal(response.status,200);
+ const draft=await response.json();
+ assert.equal(draft.kind,"draft");
+ assert.deepEqual(draft.intent,{include:[],exclude:[],prefer:["thu"],minAvailable:0,mode:"fair"});
+ assert(!("original" in draft));assert.equal(sent,1);
  assert.deepEqual(await (await fetch(root+"/api/v1/group")).json(),before);
 });
 

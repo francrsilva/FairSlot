@@ -1,11 +1,35 @@
 import React,{useEffect,useState} from "react";
 import type {FormEvent} from "react";
-import type {PlanResult} from "./planner";
+import type {Intent,PlanResult} from "./planner";
 import type {Interpretation} from "./model-interpreter";
 
 const date=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",weekday:"long",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const when=(iso:string)=>date.format(new Date(iso));
 const example="Find the fairest 45-minute slot, preferably Thursday, not Friday";
+const DAYS={mon:"Monday",tue:"Tuesday",wed:"Wednesday",thu:"Thursday",fri:"Friday",sat:"Saturday",sun:"Sunday"};
+const MODE={fair:"Lowest highest individual burden",earliest:"Earliest matching start",attendance:"Most members available"};
+const time=(minute:number)=>String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
+const weekdays=(days:Intent["include"],empty:string)=>days.length?days.map(day=>DAYS[day]).join(", "):empty;
+
+function DraftConstraints({intent}:{intent:Intent}){
+ const limits=[
+   intent.earliest===undefined?null:intent.earliest>=1440?"No start time after the end of the day":"Start no earlier than "+time(intent.earliest),
+   intent.latestStart===undefined?null:intent.latestStart<0?"No start time before the beginning of the day":"Start no later than "+time(intent.latestStart),
+   intent.finishBy===undefined?null:"Finish by "+time(intent.finishBy),
+ ].filter(Boolean);
+ const rows=[
+   ["Required weekdays",weekdays(intent.include,"Any eligible weekday")],
+   ["Excluded weekdays",weekdays(intent.exclude,"None requested")],
+   ["Preferred weekdays",weekdays(intent.prefer,"None requested")],
+   ["Time limits (Lisbon)",limits.length?limits.join(" / "):"None requested"],
+   ["Minimum attendance",intent.minAvailable?intent.minAvailable+" available":"No extra minimum requested"],
+   ["Rank slots by",MODE[intent.mode]],
+ ];
+ return <dl className="draft-constraints">{rows.map(([label,value])=><div key={label}>
+   <dt>{label}</dt><dd>{value}</dd>
+ </div>)}</dl>;
+}
+
 export function PlannerPanel({signedIn,revision}:{signedIn:boolean;revision:number}){
  const [request,setRequest]=useState("");
  const [result,setResult]=useState<PlanResult|null>(null);
@@ -14,12 +38,13 @@ export function PlannerPanel({signedIn,revision}:{signedIn:boolean;revision:numb
  const [modelEnabled,setModelEnabled]=useState(false);
  const [consent,setConsent]=useState(false);
  const [draft,setDraft]=useState<Interpretation|null>(null);
+ const [reviewed,setReviewed]=useState(false);
  useEffect(()=>{
   if(!signedIn)void fetch("/api/v1/group/interpret").then(r=>r.ok?r.json():null).then(v=>setModelEnabled(v?.enabled===true)).catch(()=>{});
  },[signedIn]);
  async function rewrite(){
   if(busy||!consent||!modelEnabled||signedIn)return;
-  setBusy(true);setError("");setDraft(null);setConsent(false);
+  setBusy(true);setError("");setDraft(null);setConsent(false);setReviewed(false);
   try{
    const r=await fetch("/api/v1/group/interpret",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request,consent:true})});
    const value=await r.json();
@@ -28,10 +53,10 @@ export function PlannerPanel({signedIn,revision}:{signedIn:boolean;revision:numb
   }catch(e){setError(e instanceof Error?e.message:String(e));}
   finally{setBusy(false);}
  }
- function edit(next:string){setRequest(next);setConsent(false);setDraft(null);setResult(null);}
+ function edit(next:string){setRequest(next);setConsent(false);setDraft(null);setReviewed(false);setResult(null);}
  async function run(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(busy)return;
-  setBusy(true);setError("");setResult(null);setDraft(null);setConsent(false);
+  setBusy(true);setError("");setResult(null);setDraft(null);setConsent(false);setReviewed(false);
   try{
     const path=signedIn?"/api/v1/pilot/plan":"/api/v1/group/plan";
     const reply=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request})});
@@ -58,9 +83,16 @@ export function PlannerPanel({signedIn,revision}:{signedIn:boolean;revision:numb
       <button type="button" className="ghost" disabled={!consent||busy} onClick={()=>void rewrite()}>Ask model for a draft</button>
     </aside>}
    {draft&&<div className="assistant-review" aria-live="polite">
-      {draft.kind==="draft"?<><b>Check the suggested wording</b><blockquote>{draft.wording}</blockquote>
-       <p className="fine">Check that it kept your constraints. Using the wording only fills the field; press Compare times separately.</p>
-       <button type="button" className="ghost" disabled={busy} onClick={()=>edit(draft.wording)}>Use wording in the field</button></>:<p>{draft.question}</p>}
+      {draft.kind==="draft"?<><b>Check the suggested wording</b>
+       <p className="fine"><strong>Your original request:</strong> {request}</p>
+       <blockquote>{draft.wording}</blockquote>
+       <p className="fine"><strong>What FairSlot would apply</strong></p>
+       <DraftConstraints intent={draft.intent}/>
+       <p className="fine">FairSlot can read this draft, but it cannot verify that the model kept your meaning. Check the requirements before using it.</p>
+       <label className="reminder-choice"><input type="checkbox" checked={reviewed} disabled={busy}
+         onChange={event=>setReviewed(event.target.checked)}/> The draft keeps my requirements</label>
+       <button type="button" className="ghost" disabled={busy||!reviewed} onClick={()=>{if(reviewed)edit(draft.wording);}}>Use wording in the field</button>
+       <p className="fine">This only fills the field. Press Compare times separately.</p></>:<p>{draft.question}</p>}
       {draft.usage&&<p className="fine">Model response: {draft.usage.ms} ms{draft.usage.inputTokens!==null&&draft.usage.outputTokens!==null?" · "+draft.usage.inputTokens+" input / "+draft.usage.outputTokens+" output tokens":""}</p>}
    </div>}
    {result&&<div className="planner-result" aria-live="polite">

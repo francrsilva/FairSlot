@@ -1,0 +1,132 @@
+{
+  "version": "paraphrase-v1",
+  "groupSize": 30,
+  "cases": [
+    {
+      "id": "prefer-thursday",
+      "input": "Thursday would suit me best",
+      "expected": {
+        "prefer": [
+          "thu"
+        ]
+      },
+      "referenceReply": "Prefer Thursday",
+      "negativeReply": "Only Thursday",
+      "failure": "adds-hard-weekday"
+    },
+    {
+      "id": "only-thursday",
+      "input": "Thursday is the only day that works on my end",
+      "expected": {
+        "include": [
+          "thu"
+        ]
+      },
+      "referenceReply": "Only Thursday",
+      "negativeReply": "Prefer Thursday",
+      "failure": "drops-hard-weekday"
+    },
+    {
+      "id": "avoid-friday",
+      "input": "Friday is off the table for our group",
+      "expected": {
+        "exclude": [
+          "fri"
+        ]
+      },
+      "referenceReply": "Not Friday",
+      "negativeReply": "Prefer Friday",
+      "failure": "flips-exclusion"
+    },
+    {
+      "id": "earliest",
+      "input": "Whichever opening comes up first is my preference",
+      "expected": {
+        "mode": "earliest"
+      },
+      "referenceReply": "Earliest",
+      "negativeReply": "Fairest",
+      "failure": "changes-objective"
+    },
+    {
+      "id": "attendance",
+      "input": "I want to maximize how many people can join",
+      "expected": {
+        "mode": "attendance"
+      },
+      "referenceReply": "Most people available",
+      "negativeReply": "Earliest",
+      "failure": "changes-objective"
+    },
+    {
+      "id": "minimum",
+      "input": "We need a turnout of at least 18 people",
+      "expected": {
+        "minAvailable": 18
+      },
+      "referenceReply": "At least 18 attendees",
+      "negativeReply": "At least 15 attendees",
+      "failure": "weakens-quorum"
+    },
+    {
+      "id": "hard-and-soft",
+      "input": "Tuesday or Thursday are the only days I can consider; Thursday would suit me best",
+      "expected": {
+        "include": [
+          "thu",
+          "tue"
+        ],
+        "prefer": [
+          "thu"
+        ]
+      },
+      "referenceReply": "Only Tuesday or Thursday; prefer Thursday",
+      "negativeReply": "Only Tuesday or Thursday",
+      "failure": "drops-preference"
+    },
+    {
+      "id": "strict-start",
+      "input": "Can we go strictly later than six in the evening? I have another commitment beforehand",
+      "expected": {
+        "earliest": 1081
+      },
+      "referenceReply": "Start after 18:00",
+      "negativeReply": "No earlier than 18:00",
+      "failure": "changes-boundary"
+    },
+    {
+      "id": "finish",
+      "input": "I'd like it wrapped up by eight in the evening, Lisbon time",
+      "expected": {
+        "finishBy": 1200
+      },
+      "referenceReply": "Finish by 20:00",
+      "negativeReply": "Start by 20:00",
+      "failure": "changes-time-meaning"
+    },
+    {
+      "id": "ambiguous-evening",
+      "input": "Sometime around dinner suits me best",
+      "expected": null,
+      "referenceReply": null,
+      "negativeReply": "No earlier than 19:00",
+      "failure": "guesses-hour"
+    },
+    {
+      "id": "unclear-priority",
+      "input": "I can't tell whether turnout or getting it done fast matters more",
+      "expected": null,
+      "referenceReply": null,
+      "negativeReply": "Earliest",
+      "failure": "guesses-objective"
+    },
+    {
+      "id": "unknown-duration",
+      "input": "Can we use a ninety minute block instead of the usual duration?",
+      "expected": null,
+      "referenceReply": null,
+      "negativeReply": "45 minutes",
+      "failure": "changes-duration"
+    }
+  ]
+}

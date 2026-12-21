@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
     "start": "node dist/server.mjs",
+    "pilot:preflight": "npm run build && node scripts/pilot-preflight.mjs",
     "rehearse": "npm run build && node scripts/rehearse-pilot.mjs",
     "docker:maps": "node scripts/docker-maps.mjs",
     "docker:staging": "node scripts/docker-staging.mjs",

@@ -1,9 +1,10 @@
 import {RuleError} from "./domain";
 import {interpret} from "./planner";
+import type {Intent} from "./planner";
 
 type Config={key:string;model:string};
 export type Usage={ms:number;inputTokens:number|null;outputTokens:number|null};
-export type Interpretation={kind:"draft";wording:string;usage:Usage}|{kind:"local_question";question:string;usage?:Usage};
+export type Interpretation={kind:"draft";wording:string;intent:Intent;usage:Usage}|{kind:"local_question";question:string;usage?:Usage};
 const endpoint="https://api.openai.com/v1/responses";
 const LIMIT=12;
 const HOUR=3600000;
@@ -68,9 +69,10 @@ export class ModelInterpreter{
    if(!obj(answer)||Object.keys(answer).length!==2||answer.decision!=="rewrite"||typeof answer.wording!=="string")
      return {kind:"local_question",question:fallback,usage};
    const wording=answer.wording.trim();
-   if(!wording||wording.length>240||hasObviousPrivateData(wording)||interpret(wording,count).kind!=="intent")
+   const parsedIntent=interpret(wording,count);
+   if(!wording||wording.length>240||hasObviousPrivateData(wording)||parsedIntent.kind!=="intent")
      return {kind:"local_question",question:fallback,usage};
-   return {kind:"draft",wording,usage};
+   return {kind:"draft",wording,intent:parsedIntent.intent,usage};
  }
 }
 

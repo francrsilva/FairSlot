@@ -68,7 +68,9 @@ merchant webhook. The localhost prototype is not a public deployment.
 
 For same-time slots, both rankers use the slot ID as the final tie-breaker.
 These are engineering checks on
-synthetic inputs, not evidence from a real-member pilot.
+synthetic inputs, not evidence from a real-member pilot. The
+[pilot evidence runbook](PILOT_EVIDENCE.md) explains how to regenerate and
+interpret the report, including what still needs to be measured with real users.
 
 ### Reproduce the checks
 
@@ -84,3 +86,7 @@ rust/fairslot-ranking/Cargo.toml`, then build that manifest, set
 `node scripts/check-rust-parity.mjs` after building the TypeScript app. The
 [ranker README](../rust/fairslot-ranking/README.md) explains the scoring input
 and the versioned JSON protocol.
+
+The [separate paraphrase evaluation](PARAPHRASE_EVAL.md) checks scripted model drafts for changed or dropped scheduling constraints.
+
+The [pilot handoff](PILOT_HANDOFF.md) gives a one-command synthetic preflight and the separate checklist for a real group.

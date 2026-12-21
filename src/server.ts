@@ -10,7 +10,8 @@ import {Identities,cookieToken,sessionCookie} from "./identity";
 import {localPool,PgGroupStore} from "./pg-group";
 import type {GroupRepository} from "./pg-group";
 import {GoogleCalendar} from "./calendar";
-import {plan,parsePlannerRequest} from "./planner";
+import {parsePlannerRequest} from "./planner";
+import {localPlannerSink,runPlanner} from "./planner-trace";
 import {ModelInterpreter,canOffer,hasObviousPrivateData} from "./model-interpreter";
 import {ReminderWorker} from "./reminder-worker";
 import {interpret} from "./planner";
@@ -22,6 +23,7 @@ import {CancellationSearch} from "./cancellation-search";
 import {CalendarNoticeReview,parseNotice,inviteReference,checkCancellation} from "./calendar-notice";
 
 export function createApp(ledgerFile?:string,groupFile?:string,identities=new Identities(),memberFile?:string,memberStore?:GroupRepository,calendar=new GoogleCalendar(),model=new ModelInterpreter(),mailFile?:string,search=new TavilySearch(),places=new GooglePlacesSearch(),ready:()=>Promise<boolean>=async()=>true,cancellationFile?:string,staging=false){
+  const plannerSink=staging?undefined:localPlannerSink();
   const cancellations=new CancellationSearch(places,cancellationFile);
   const noticeReviews=new CalendarNoticeReview();
   const engine=new RoundStore(ledgerFile);
@@ -223,7 +225,7 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
         if(isPilot&&!identities.session(cookieToken(req.headers.cookie)))return json(res,401,{error:"Sign in to enter this group."});
         const request=parsePlannerRequest((await object(req)).request);
         if(request===null)return json(res,400,{error:"Enter a scheduling request of up to 240 characters."});
-        return json(res,200,plan(request,isPilot?await pilot.snapshot():group.snapshot()));
+        return json(res,200,runPlanner(request,isPilot?await pilot.snapshot():group.snapshot(),isPilot?undefined:plannerSink));
       }
       if(path.startsWith("/api/v1/auth/")||path==="/api/v1/pilot"){
         const token=cookieToken(req.headers.cookie);

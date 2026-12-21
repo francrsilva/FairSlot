@@ -77,3 +77,8 @@ body:has(.home-minimal){background:#fff;color:#1b2030}
 @media(max-width:540px){.home-break{display:none}.week-toolbar{align-items:flex-start}}
 
 .recovery-fields{border:1px solid #e1e2eb;border-radius:6px;padding:.65rem}.recovery-fields label{margin:.35rem 0}.replacement-automatic{border-left:3px solid #6564a7}
+
+.draft-constraints{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:7px;margin:6px 0 10px}
+.draft-constraints>div{padding:7px;border:1px solid var(--rule);border-radius:4px;overflow-wrap:anywhere}
+.draft-constraints dt{font-size:.77rem;font-weight:650}
+.draft-constraints dd{margin:2px 0 0;font-size:.87rem}

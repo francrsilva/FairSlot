@@ -9,6 +9,7 @@ await Promise.all([
   build({entryPoints:["src/identity.ts"],bundle:true,format:"esm",platform:"node",target:"node18",outfile:"dist/identity.mjs"}),
   build({entryPoints:["src/reminder-worker.ts"],bundle:true,format:"esm",platform:"node",target:"node18",outfile:"dist/reminder-worker.mjs"}),
   build({entryPoints:["src/model-interpreter.ts"],bundle:true,format:"esm",platform:"node",target:"node18",outfile:"dist/model-interpreter.mjs"}),
+  build({entryPoints:["src/planner-trace.ts"],bundle:true,format:"esm",platform:"node",target:"node18",outfile:"dist/planner-trace.mjs"}),
   build({entryPoints:["src/planner.ts"],bundle:true,format:"esm",platform:"node",target:"node18",outfile:"dist/planner.mjs"}),
   build({entryPoints:["src/mcp.ts"],bundle:true,format:"esm",platform:"node",target:"node18",packages:"external",outfile:"dist/mcp.mjs"}),
   build({entryPoints:["src/calendar.ts"],bundle:true,format:"esm",platform:"node",target:"node18",outfile:"dist/calendar.mjs"}),

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import {once} from "node:events";
 import {readFile} from "node:fs/promises";
 process.env.FAIRSLOT_TEST="1";
+// Do not load providers from the caller's shell even if it is configured.
+for(const key of ["FAIRSLOT_GOOGLE_CLIENT_ID","FAIRSLOT_GOOGLE_CLIENT_SECRET","FAIRSLOT_MODEL_OPENAI_KEY","FAIRSLOT_MODEL_NAME"])
+ delete process.env[key];
 const {createApp,GooglePlacesSearch}=await import("../dist/server.mjs");
 const files=await Promise.all(["demo-invitation.ics","demo-cancel.ics"].map(f=>readFile(new URL("../examples/calendar-notices/"+f,import.meta.url),"utf8")));
 
@@ -30,7 +33,14 @@ async function rehearse(count){
   const init=await call();
   const details={...init.event,title:plainNotice?"Dummy workshop":"Dummy dinner",replacementSearch:{service,area:"Lisbon"}};
   await cmd("details",{details});
-  const opened=await cmd("propose",{slotId:"thu"}),proposalId=opened.proposal.id;
+  const slate=await call();
+  const earliest=slate.slots.find(s=>s.id===slate.first);
+  const fair=slate.slots.find(s=>s.id===slate.recommendation);
+  assert(earliest && fair,"The fixture must offer a fair and an earliest choice");
+  assert.equal(earliest.id,"tue");
+  assert.equal(fair.id,"thu");
+  assert.equal(earliest.peak-fair.peak,1,"Fair choice should lower projected peak in this fixture");
+  const opened=await cmd("propose",{slotId:fair.id}),proposalId=opened.proposal.id;
   assert.equal(opened.pending??opened.proposal.pending,count);
   assert.equal((await cmd("reminders",{proposalId})).outbox.length,0);
   await cmd("preference",{enabled:false,memberId:optedOut});
@@ -96,10 +106,44 @@ async function rehearse(count){
   assert.equal(next.proposal.yes,0);
   assert.equal(next.proposal.pending,count);
   assert.equal(next.proposal.reminderCount,0);
-  return {members:count,originalApprovals:confirmed.proposal.yes,dummyReminders:due.outbox.length,
-   mockSearches:lookups,replacementApprovals:next.proposal.yes};
+  // A conflict must defeat a replacement that already has enough votes.
+  const replacementId=next.proposal.id;
+  await cmd("simulate");
+  if(count===30)await cmd("simulate");
+  await cmd("vote",{proposalId:replacementId,memberId:"m01",vote:"yes"});
+  const replacementReady=await cmd("vote",{proposalId:replacementId,memberId:"m02",vote:"yes"});
+  assert.equal(replacementReady.proposal.ready,true);
+  const changed=await cmd("availability",{memberId:"m02",slotId:next.proposal.slotId,available:false});
+  assert.equal(changed.proposal.status,"stale");
+  assert.equal(changed.proposal.ready,false);
+  await cmd("confirm",{proposalId:replacementId},409);
+  assert.equal((await call()).proposal.status,"stale");
+  const hoursToConfirm=(Date.parse(confirmed.now)-Date.parse(opened.now))/3600000;
+  assert.equal(hoursToConfirm,24,"This is fixed by the synthetic clock, not a latency measurement");
+  return {members:count,
+   comparison:{earliest:{slotId:earliest.id,projectedPeak:earliest.peak},
+    fair:{slotId:fair.id,projectedPeak:fair.peak},
+    laterByHours:(Date.parse(fair.start)-Date.parse(earliest.start))/3600000},
+   original:{minimum:min,approvals:confirmed.proposal.yes,declines:confirmed.proposal.no,
+    pending:confirmed.proposal.pending,simulatedHoursToConfirm:hoursToConfirm},
+   delivery:{dummyReminders:due.outbox.length,duplicateReminders:repeated.outbox.length-due.outbox.length},
+   recovery:{mockSearches:lookups,keptOriginalTime:next.proposal.start===confirmed.proposal.start,
+    inheritedVotes:next.proposal.yes+next.proposal.no,lateConflictBlocked:true}};
  }finally{await new Promise(r=>{app.close(r);app.closeAllConnections();});}
 }
-const results=[];
-for(const count of [20,25,30])results.push(await rehearse(count));
-console.log(JSON.stringify({scenarios:results,realEmailSent:false,liveSearches:0},null,2));
+const args=process.argv.slice(2);
+if(args.length>1||(args.length===1&&args[0]!=="--markdown"))
+ throw new Error("Usage: node scripts/rehearse-pilot.mjs [--markdown]");
+const scenarios=[];
+for(const count of [20,25,30])scenarios.push(await rehearse(count));
+const report={schemaVersion:1,mode:"synthetic",scenarios,realEmailSent:false,liveSearches:0};
+if(!args.length)console.log(JSON.stringify(report,null,2));
+else {
+ console.log("# FairSlot synthetic pilot evidence\n");
+ console.log("| Group | Approved / minimum | Dummy reminder previews | Earliest → fair projected peak | Fair slot delay | Same-time replacement | Inherited votes | Late conflict blocked |");
+ console.log("| ---: | ---: | ---: | ---: | ---: | :---: | ---: | :---: |");
+ for(const s of scenarios)console.log("| "+[s.members,s.original.approvals+" / "+s.original.minimum,s.delivery.dummyReminders,
+  s.comparison.earliest.projectedPeak+" → "+s.comparison.fair.projectedPeak,s.comparison.laterByHours+" h",
+  s.recovery.keptOriginalTime?"Yes":"No",s.recovery.inheritedVotes,s.recovery.lateConflictBlocked?"Yes":"No"].join(" | ")+" |");
+ console.log("\nProjected peak is the highest accumulated inconvenience score at proposal time. The three groups share the same ranking fixture. The 24-hour time to confirmation is scripted, not measured. No real email, calendar connection, or live search was used.");
+}
