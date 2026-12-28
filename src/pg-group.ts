@@ -5,8 +5,8 @@ import type {GroupCommand,GroupSnapshot} from "./group";
 import {RuleError} from "./domain";
 
 export interface GroupRepository{
- snapshot(memberId?:string):GroupSnapshot|Promise<GroupSnapshot>;
- dispatch(c:GroupCommand):GroupSnapshot|Promise<GroupSnapshot>;
+ snapshot(memberId?:string,viewAt?:number,eventId?:string):GroupSnapshot|Promise<GroupSnapshot>;
+ dispatch(c:GroupCommand,clock?:()=>number):GroupSnapshot|Promise<GroupSnapshot>;
 }
 export function localPool(connectionString:string):Pool{
  const u=new URL(connectionString);
@@ -26,12 +26,12 @@ function restore(rows:EventRow[]){
 }
 export class PgGroupStore implements GroupRepository{
  constructor(private readonly pool:Pool,private readonly key="member-pilot"){}
- async snapshot(memberId?:string):Promise<GroupSnapshot>{
+ async snapshot(memberId?:string,viewAt?:number,eventId?:string):Promise<GroupSnapshot>{
    const {rows}=await this.pool.query<EventRow>(
      "SELECT revision, command FROM fairslot_group_events WHERE group_key=$1 ORDER BY revision",[this.key]);
-   return restore(rows).snapshot(memberId);
+   return restore(rows).snapshot(memberId,viewAt,eventId);
  }
- async dispatch(cmd:GroupCommand):Promise<GroupSnapshot>{
+ async dispatch(cmd:GroupCommand,clock?:()=>number):Promise<GroupSnapshot>{
    const client=await this.pool.connect();
    let damaged=false;
    try{
@@ -43,6 +43,8 @@ export class PgGroupStore implements GroupRepository{
      if(state.snapshot().revision!==rev)throw new Error("Ledger and group head disagree.");
      // A vote can be re-applied to the same still-open proposal after another member votes.
      // The reducer still rejects duplicates, old proposal IDs, and closed or invalidated proposals.
+     // Sample after acquiring the group lock and restoring the latest state, not when the request arrived.
+     if(clock)cmd={...cmd,clockAt:clock()};
      const checked=cmd.type==="vote"&&cmd.revision<rev?{...cmd,revision:rev}:cmd;
      const result=state.dispatch(checked);
      if(result.revision!==rev){

@@ -10,7 +10,7 @@ async function makeFixtures(){
   // Use only fresh in-memory demo instances. TS private fields are runtime-visible;
   // this test adapter does not add a production endpoint or export the real ledger.
   const snapshot=g.snapshot(),state=g.state;
-  const members=state.members,slots=state.slots;
+  const members=state.participants(),slots=state.slots;
   for(const s of slots)assert.equal(new Set(s.cost).size,s.cost.length);
   const input={version:1,priorBurden:members.map(m=>m.burden),
    slots:slots.map(s=>({id:s.id,startEpochMs:s.start,feasible:state.valid(s),
@@ -63,6 +63,41 @@ async function makeFixtures(){
  assert.equal(unequal.first,"SlotA");
  assert.equal(unequal.recommendation,"slot-a");
  capture("same start, different burden: scores precede ID",equalStarts);
+
+ const custom=new GroupStore();
+ step(custom,"create-event",{ownerId:"m02",details:custom.snapshot().event});
+ const candidate=step(custom,"candidate-times",{starts:["2027-01-19T19:00","2027-01-21T19:00"]});
+ step(custom,"inconvenience",{memberId:"m01",slotId:candidate.first,inconvenient:true});
+ assert.notEqual(custom.snapshot().first,custom.snapshot().recommendation);
+ capture("member-created times with a private soft preference",custom);
+ step(custom,"availability",{memberId:"m01",slotId:candidate.first,available:false});
+ capture("hard conflict supersedes the soft preference",custom);
+ const subgroup=new GroupStore();
+ const created=step(subgroup,"create-event",{ownerId:"m02",details:subgroup.snapshot().event,rules:{minimum:null,required:[]}});
+ const times=step(subgroup,"candidate-times",{eventId:created.eventId,starts:["2027-01-19T19:00","2027-01-21T19:00"]});
+ step(subgroup,"event-participants",{eventId:created.eventId,memberIds:["m02","m03","m04"]});
+ assert.equal(subgroup.snapshot().slots[0].peak,0);
+ step(subgroup,"inconvenience",{memberId:"m03",slotId:times.first,inconvenient:true});
+ capture("subgroup excludes historical burden of nonparticipants",subgroup);
+ step(subgroup,"event-participants",{eventId:created.eventId,memberIds:["m02","m03","m04","m05"]});
+ assert.equal(subgroup.snapshot().slots[0].peak,1);
+ capture("new participant brings shared fairness history",subgroup);
+ const parallel=new GroupStore();
+ const a=step(parallel,"create-event",{parallel:true,ownerId:"m02",details:parallel.snapshot().event,rules:{minimum:null,required:[]}});
+ const aTimes=step(parallel,"candidate-times",{eventId:a.eventId,starts:["2027-01-19T19:00","2027-01-21T19:00"]});
+ step(parallel,"event-participants",{eventId:a.eventId,memberIds:["m02","m03"]});
+ step(parallel,"inconvenience",{eventId:a.eventId,memberId:"m03",slotId:aTimes.first,inconvenient:true});
+ const b=step(parallel,"create-event",{parallel:true,ownerId:"m04",details:parallel.snapshot().event,rules:{minimum:null,required:[]}});
+ step(parallel,"candidate-times",{eventId:b.eventId,starts:["2027-01-19T20:00","2027-01-21T20:00"]});
+ step(parallel,"event-participants",{eventId:b.eventId,memberIds:["m03","m04"]});
+ assert.equal(parallel.snapshot().slots[0].peak,0);
+ capture("parallel board before another event charges shared burden",parallel);
+ const aProposal=step(parallel,"propose",{eventId:a.eventId,slotId:aTimes.first}).proposal;
+ step(parallel,"vote",{eventId:a.eventId,proposalId:aProposal.id,memberId:"m03",vote:"yes"});
+ step(parallel,"confirm",{eventId:a.eventId,proposalId:aProposal.id});
+ assert.equal(parallel.snapshot().eventId,b.eventId);
+ assert.equal(parallel.snapshot().slots[0].peak,1);
+ capture("parallel board after another event charges shared burden",parallel);
  return fixtures;
 }
 

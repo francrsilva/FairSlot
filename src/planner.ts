@@ -4,7 +4,7 @@ type Day="mon"|"tue"|"wed"|"thu"|"fri"|"sat"|"sun";
 type Mode="fair"|"earliest"|"attendance";
 export type Intent={include:Day[];exclude:Day[];prefer:Day[];minAvailable:number;earliest?:number;latestStart?:number;finishBy?:number;mode:Mode};
 type Slot=GroupSnapshot["slots"][number];
-type Data=Pick<GroupSnapshot,"slots"|"config"|"revision">;
+type Data=Pick<GroupSnapshot,"slots"|"config"|"revision"> & Partial<Pick<GroupSnapshot,"durationMinutes"|"participantCount">>;
 type Trace={step:"interpret"|"filter"|"rank";detail:string};
 const zone="Europe/Lisbon";
 const dates=new Intl.DateTimeFormat("en-GB",{timeZone:zone,weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
@@ -27,7 +27,7 @@ function timeValue(value:string){
 }
 const unique=<T>(values:T[])=>[...new Set(values)];
 
-export function interpret(request:string,count:number){
+export function interpret(request:string,count:number,durationMinutes=45){
  let remaining=request.toLowerCase().trim();
  const intent:Intent={include:[],exclude:[],prefer:[],minAvailable:0,mode:"fair"};
  if(!remaining)return clarifier("empty","What matters most: the fairest option, the earliest slot, or the largest attendance?");
@@ -50,8 +50,8 @@ export function interpret(request:string,count:number){
  if(/\b(everyone|all members|all participants)\b/.test(remaining))intent.minAvailable=count;
  remaining=remaining.replace(/\b(everyone|all members|all participants)\b/g," ");
  const duration=[...remaining.matchAll(/\b(\d{1,3})\s*[- ]?\s*(?:minutes?|mins?)\b/g)];
- if(duration.some(d=>Number(d[1])!==45))return clarifier("duration","The slots in this round are 45 minutes. Shall I compare those?");
- remaining=remaining.replace(/\b45\s*[- ]?\s*(?:minutes?|mins?)\b/g," ");
+ if(duration.some(d=>Number(d[1])!==durationMinutes))return clarifier("duration","The slots in this round are "+durationMinutes+" minutes. Shall I compare those?");
+ remaining=remaining.replace(/\b\d{1,3}\s*[- ]?\s*(?:minutes?|mins?)\b/g," ");
  let timeIssue=false, conflictingTime=false;
  for(const [key,prefix] of [
    ["finishBy","finish(?:es)? by|end(?:s)? by|finish(?:es)? before|end(?:s)? before"],
@@ -104,7 +104,7 @@ export interface PlannerObserver{
  matched(count:number):void;
 }
 export function plan(request:string,source:Data,observer?:PlannerObserver){
- const parse=()=>interpret(request,source.config.count);
+ const parse=()=>interpret(request,source.participantCount??source.config.count,source.durationMinutes??45);
  const parsed=observer?observer.measure("interpret",parse):parse();
  const trace:Trace[]=[{step:"interpret",detail:parsed.kind==="intent"?"Parsed scheduling constraints locally.":"Requested clarification instead of guessing."}];
  if(parsed.kind==="clarify")return {...parsed,trace,revision:source.revision};
@@ -115,9 +115,10 @@ export function plan(request:string,source:Data,observer?:PlannerObserver){
 function compareSlots(t:Intent,source:Data,trace:Trace[],observer?:PlannerObserver){
  const slots=source.slots.filter(s=>{
    const l=localTime(s);
+   const end=localTime({...s,start:new Date(Date.parse(s.start)+(source.durationMinutes??45)*60000).toISOString()});
    return !t.exclude.includes(l.day)&&(!t.include.length||t.include.includes(l.day))&&s.available>=t.minAvailable&&
       (t.earliest===undefined||l.minute>=t.earliest)&&(t.latestStart===undefined||l.minute<=t.latestStart)&&
-      (t.finishBy===undefined||l.minute+45<=t.finishBy);
+      (t.finishBy===undefined||(end.day===l.day&&end.minute<=t.finishBy));
  });
  observer?.matched(slots.length);
  trace.push({step:"filter",detail:slots.length+" of "+source.slots.length+" eligible slots fit the request."});

@@ -27,7 +27,7 @@ function Tally({n}:{n:number}){
 }
 function Candidate({slot,kind}:{slot?:SlotCard;kind:"baseline"|"fair"}){
   return <article className={"candidate "+kind}>
-    <p className="label">{kind==="fair"?"Ledger pick":"First available"}</p>
+    <p className="label">{kind==="fair"?"FairSlot pick":"First available"}</p>
     {slot?<><h3>{day(slot.start)}</h3><div className="calendar-date">{date(slot.start)} <span aria-hidden="true">/</span> {clock(slot.start)}</div>
       <dl className="measure">
         <div><dt>Highest individual total</dt><dd><Tally n={slot.peakBurden}/><strong>{slot.peakBurden}</strong></dd></div>
@@ -56,15 +56,15 @@ function App(){
     catch(e){setError(e instanceof Error?e.message:String(e));try{setState(await request());}catch{/* preserve original failure */}}
     finally{setBusy(false);}
   };
-  if(!s)return <main className="shell"><h1>FairSlot</h1><p role="status">{error||"Loading the ledger…"}</p></main>;
+  if(!s)return <main className="shell"><h1>FairSlot</h1><p role="status">{error||"Loading fairness history…"}</p></main>;
   const pick=s.slots.find(x=>x.id===s.fairnessId), first=s.slots.find(x=>x.id===s.baselineId);
   const p=s.proposal, active=p?.status==="open"?p:null, confirmed=s.booking;
   const activeSlot=s.slots.find(x=>p?.slotId===x.id);
   const roundState=confirmed?"Confirmed":active?"Proposed":p?.status==="declined"?"Declined":p?.status==="stale"?"Stale":"Draft";
   return <main className="shell">
-    <div className="mast"><span className="mast-word">FairSlot<span>.</span></span><span className="mast-note">Recurring groups <span aria-hidden="true">/</span> Ledger</span><a className="pilot-link" href="/?group=large">30-person sandbox</a><a className="pilot-link" href="/login">Member sign-in</a><button className="ghost" disabled={busy} onClick={()=>void mutate("reset")}>Reset demo</button></div>
+    <div className="mast"><span className="mast-word">FairSlot<span>.</span></span><span className="mast-note">Recurring groups <span aria-hidden="true">/</span> Fairness history</span><a className="pilot-link" href="/?group=large">30-person sandbox</a><a className="pilot-link" href="/login">Member sign-in</a><button className="ghost" disabled={busy} onClick={()=>void mutate("reset")}>Reset demo</button></div>
     <header className="hero"><p className="label">Planning sheet № 01 <span aria-hidden="true">•</span> Synthetic data</p>
-      <h1>The fairness ledger.</h1><p>Choose a time without asking the same person to compromise every week.</p></header>
+      <h1>Fairness history.</h1><p>Choose a time without asking the same person to compromise every week.</p></header>
     <div className="strap"><strong>Weekly catch-up</strong><span>4 participants</span><span>45 MIN</span><span>EUROPE / LISBON</span><span className="local">No calendar connected</span></div>
     {error&&<p className="notice" role="alert">{error}</p>}
     <div className="layout">
@@ -78,7 +78,7 @@ function App(){
           </div><button className={slot.id===s.fairnessId?"primary":"ghost"} disabled={busy||!!active||!!confirmed}
           onClick={()=>void mutate("propose",{slotId:slot.id})} aria-label={"Propose "+when(slot)}>Propose</button></li>)}</ul>:
           <p>There are no times left to propose.</p>}
-        <p className="fine">A point represents a soft preference that isn’t met. The ledger shows group-level totals and never asks for calendar titles or individual reasons.</p>
+        <p className="fine">A point represents a soft preference that isn’t met. Fairness history shows group-level totals and never asks for calendar titles or individual reasons.</p>
       </section>
       <section className="decision" aria-labelledby="proposal-title">
         <div className="decision-top"><p className="label section-no">02 / Resolve</p><span className="stamp" data-state={roundState.toLowerCase()}>{roundState}</span></div>
@@ -114,12 +114,12 @@ function Home(){
    <p className="home-kicker">Shared scheduling</p>
    <h1>Find a time that works<br className="home-break"/> for the group.</h1>
    <p>Compare available times, share the inconvenience fairly, and find a backup when plans change.</p>
-   <div className="home-actions"><a className="home-cta" href="/?group=large">Open group calendar</a><a href="/?demo=ledger">Try the four-person demo</a></div>
+   <div className="home-actions"><a className="home-cta" href="/?group=large">Open group calendar</a><a href="/?demo=history">Try the four-person demo</a></div>
   </section>
  </main>;
 }
 
-const ledger=new URLSearchParams(location.search).get("demo")==="ledger";
+const historyDemo=["history","ledger"].includes(new URLSearchParams(location.search).get("demo")??"");
 const large=new URLSearchParams(location.search).get("group")==="large";
 const access=location.pathname==="/login"?"login":location.pathname==="/register"?"register":location.pathname==="/pilot"?"pilot":null;
-createRoot(document.getElementById("root")!).render(access?<AccountPage page={access}/>:large?<LargeGroup/>:ledger?<App/>:<Home/>);
+createRoot(document.getElementById("root")!).render(access?<AccountPage page={access}/>:large?<LargeGroup/>:historyDemo?<App/>:<Home/>);

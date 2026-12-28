@@ -42,13 +42,35 @@ export class Identities{
    this.records=file?loadEvents(file,parse):[];
  }
  private persist(rows:Entry[]){if(this.file)saveEvents(this.file,rows);this.records=rows;}
- issue(memberId:string){
+ private newInvite(memberId:string){
    const address=memberEmail(memberId);
-   if(this.records.some(r=>r.memberId===memberId&&r.kind==="account"))
-      throw new RuleError(409,"This member already registered.");
    const code=randomBytes(32).toString("base64url"),expires=this.now()+24*HOUR;
    this.persist([...this.records.filter(r=>r.memberId!==memberId),{kind:"invite",hash:hash(code),memberId,expires}]);
    return {code,address,expires:new Date(expires).toISOString()};
+ }
+ issue(memberId:string){
+   memberEmail(memberId);
+   if(this.records.some(r=>r.memberId===memberId&&r.kind==="account"))
+      throw new RuleError(409,"This member already registered.");
+   return this.newInvite(memberId);
+ }
+ // Local operator maintenance only; never exposed through the public HTTP API.
+ revokeInvite(memberId:string){
+   memberEmail(memberId);
+   if(!this.records.some(r=>r.memberId===memberId&&r.kind==="invite"))
+     throw new RuleError(409,"No pending invitation for this member.");
+   this.persist(this.records.filter(r=>r.memberId!==memberId));
+ }
+ resetDummyAccount(memberId:string){
+   memberEmail(memberId);
+   if(!this.records.some(r=>r.memberId===memberId&&r.kind==="account"))
+     throw new RuleError(409,"No registered dummy account for this member.");
+   // Replace only the credential. The stable member ID and its ledger remain.
+   const invite=this.newInvite(memberId);
+   for(const [id,session] of this.sessions)if(session.memberId===memberId)this.sessions.delete(id);
+   this.attempts.delete("login:"+invite.address);
+   this.attempts.delete("register:"+invite.address);
+   return invite;
  }
  private limited(key:string){
    const now=this.now();
@@ -87,7 +109,7 @@ export class Identities{
    try{
      const key=await derive(password,row?.salt??this.dummySalt);
      const correct=timingSafeEqual(key,row?Buffer.from(row.digest,"hex"):this.dummyDigest);
-     if(!row||!correct)throw invalid();
+     if(!row||!correct||!this.records.includes(row))throw invalid();
      this.attempts.delete("login:"+normalized);
      const token=randomBytes(32).toString("base64url"), now=this.now();
      for(const [id,s] of this.sessions)if(s.expiry<=now||s.memberId===row.memberId)this.sessions.delete(id);
@@ -104,7 +126,7 @@ export class Identities{
  }
  logout(token:string|null){if(token)this.sessions.delete(hash(token));}
 }
-export const sessionCookie=(token="")=>"fairslot_session="+token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+(token?TTL/1000:0);
+export const sessionCookie=(token="",secure=false)=>"fairslot_session="+token+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+(token?TTL/1000:0)+(secure?"; Secure":"");
 export function cookieToken(header?:string){
  const cookies=(header??"").split(";").map(x=>x.trim()).filter(x=>x.startsWith("fairslot_session="));
  return cookies.length===1 ? cookies[0]!.slice("fairslot_session=".length):null;

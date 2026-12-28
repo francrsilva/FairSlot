@@ -123,3 +123,15 @@ test("golden gate catches a test-only guess for 'After 7'",async()=>{
  const [root]=badTrace.resourceSpans[0].scopeSpans[0].spans;
  assert(root.attributes.some(a=>a.key==="fairslot.outcome"&&a.value.stringValue==="shortlist"));
 });
+
+test("planner uses current canonical event duration for requested duration and finish limit",async()=>{
+ const {plan}=await import("../dist/planner.mjs");
+ const {GroupStore,decodeGroup}=await import("../dist/group.mjs");
+ const g=new GroupStore(),created=g.dispatch(decodeGroup({type:"create-event",revision:0,ownerId:"m02",details:g.snapshot().event,durationMinutes:90}));
+ g.dispatch(decodeGroup({type:"candidate-times",revision:created.revision,eventId:created.eventId,starts:["2027-01-19T19:00","2027-01-21T20:00"]}));
+ const view=g.snapshot();
+ assert.equal(plan("45 minutes",view).code,"duration");
+ assert.equal(plan("90 minutes, finish by 20:00",view).kind,"no_match");
+ const result=plan("90 minutes, finish by 20:30",view);
+ assert.equal(result.kind,"shortlist");assert.equal(result.options.length,1);assert.equal(result.options[0].start,"2027-01-19T19:00:00.000Z");
+});

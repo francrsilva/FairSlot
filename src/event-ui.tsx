@@ -6,19 +6,19 @@ import type {SearchLead} from "./tavily-search";
 
 const euro=new Intl.NumberFormat("en-IE",{style:"currency",currency:"EUR"});
 const cost=(n:number|null)=>n===null?"Price not set":n===0?"Free":euro.format(n/100)+" per person";
-export function EventPanel({value,editable,busy,save,startEditing=false,onDiscard}:{value:EventDetails;editable:boolean;busy:boolean;save:(value:EventDetails)=>void;startEditing?:boolean;onDiscard?:()=>void}){
+export function EventPanel({value,editable,busy,save,startEditing=false,onDiscard,allowSearch=true,sample=false}:{value:EventDetails;editable:boolean;busy:boolean;save:(value:EventDetails)=>void;startEditing?:boolean;onDiscard?:()=>void;allowSearch?:boolean;sample?:boolean}){
  const id=useId();
  const [edit,setEdit]=useState(startEditing);
  const [draft,setDraft]=useState(value);
  const [price,setPrice]=useState(value.priceCents===null?"":String(value.priceCents/100));
  function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();
-  save({...draft,priceCents:price.trim()===""?null:Math.round(Number(price)*100)});
+  save({...draft,...(!allowSearch?{replacementSearch:undefined}:{}),priceCents:price.trim()===""?null:Math.round(Number(price)*100)});
   setEdit(false);
  }
  return <section className="event-sheet" aria-labelledby={id}>
-   <div><p className="label">Event brief</p><h2 id={id}>{value.title}</h2>
-    <p>{value.location} · {value.city} <span className="price-chip">{cost(value.priceCents)}</span></p>
+   <div className="event-brief"><p className="label">{sample?"SAMPLE EVENT":startEditing?"NEW EVENT":"YOUR GROUP EVENT"}</p><h2 id={id}>{value.title||"New event"}</h2>
+    <p className="event-meta">{value.location&&<span>{value.location} · {value.city}</span>}<span className="price-chip">{cost(value.priceCents)}</span></p>
     <p className="fine">{value.description}</p></div>
    {editable&&!edit&&<button className="ghost" disabled={busy} onClick={()=>setEdit(true)}>Edit event details</button>}
    {editable&&edit&&<form className="event-form" onSubmit={submit}>
@@ -27,7 +27,7 @@ export function EventPanel({value,editable,busy,save,startEditing=false,onDiscar
     <label>City<input required maxLength={80} value={draft.city} onChange={e=>setDraft({...draft,city:e.target.value})}/></label>
     <label>Price per person (EUR)<input type="number" step=".01" min={0} max={100000} value={price} onChange={e=>setPrice(e.target.value)}/></label>
     <label className="full">Description<textarea required maxLength={600} rows={3} value={draft.description} onChange={e=>setDraft({...draft,description:e.target.value})}/></label>
-    <fieldset className="full recovery-fields"><legend>If this appointment is cancelled</legend>
+    {allowSearch&&<fieldset className="full recovery-fields"><legend>If this appointment is cancelled</legend>
      <label><input type="checkbox" checked={!!draft.replacementSearch} onChange={e=>setDraft({...draft,
       replacementSearch:e.target.checked?{service:"",area:draft.city}:undefined})}/> Automatically look for similar places</label>
      {draft.replacementSearch&&<><p className="fine">When the organizer records a cancellation, only these two public fields go to Google Places. No automatic booking.</p>
@@ -35,7 +35,7 @@ export function EventPanel({value,editable,busy,save,startEditing=false,onDiscar
        onChange={e=>setDraft({...draft,replacementSearch:{...draft.replacementSearch!,service:e.target.value}})}/></label>
       <label>Public neighbourhood or landmark<input required maxLength={60} value={draft.replacementSearch.area}
        onChange={e=>setDraft({...draft,replacementSearch:{...draft.replacementSearch!,area:e.target.value}})}/></label></>}
-    </fieldset>
+    </fieldset>}
     <div className="actions full"><button className="primary" type="submit" disabled={busy}>Save event details</button><button type="button" className="ghost" onClick={()=>{setDraft(value);setPrice(value.priceCents===null?"":String(value.priceCents/100));setEdit(false);onDiscard?.();}}>Discard edit</button></div>
    </form>}
  </section>;

@@ -7,6 +7,7 @@ import {RuleError,isRuleError} from "./domain";
 import {RoundStore} from "./store";
 import {GroupStore,decodeGroup} from "./group";
 import {Identities,cookieToken,sessionCookie} from "./identity";
+import {pilotHttpsBoundary} from "./pilot-https";
 import {localPool,PgGroupStore} from "./pg-group";
 import type {GroupRepository} from "./pg-group";
 import {GoogleCalendar} from "./calendar";
@@ -21,16 +22,33 @@ import {GooglePlacesSearch} from "./places-search";
 export {GooglePlacesSearch} from "./places-search";
 import {CancellationSearch} from "./cancellation-search";
 import {CalendarNoticeReview,parseNotice,inviteReference,checkCancellation} from "./calendar-notice";
+import {exportCalendar} from "./calendar-export";
 
-export function createApp(ledgerFile?:string,groupFile?:string,identities=new Identities(),memberFile?:string,memberStore?:GroupRepository,calendar=new GoogleCalendar(),model=new ModelInterpreter(),mailFile?:string,search=new TavilySearch(),places=new GooglePlacesSearch(),ready:()=>Promise<boolean>=async()=>true,cancellationFile?:string,staging=false){
+function eventSelector(value:unknown):string|undefined{
+ if(value===undefined||value===null)return undefined;
+ if(typeof value!=="string"||!/^event-[1-9]\d{0,14}$/.test(value))throw new RuleError(400,"Invalid event ID.");
+ return value;
+}
+function ownsEvent(state:{eventOwnerId:string|null},actor:{memberId:string;role:string}){
+ return state.eventOwnerId===null?actor.role==="organizer":state.eventOwnerId===actor.memberId;
+}
+export function createApp(ledgerFile?:string,groupFile?:string,identities=new Identities(),memberFile?:string,memberStore?:GroupRepository,calendar=new GoogleCalendar(),model=new ModelInterpreter(),mailFile?:string,search=new TavilySearch(),places=new GooglePlacesSearch(),ready:()=>Promise<boolean>=async()=>true,cancellationFile?:string,staging=false,pilotClock:()=>number=Date.now,enableRealPilotClock=process.env.FAIRSLOT_PILOT_REAL_CLOCK==="1"){
   const plannerSink=staging?undefined:localPlannerSink();
   const cancellations=new CancellationSearch(places,cancellationFile);
   const noticeReviews=new CalendarNoticeReview();
   const engine=new RoundStore(ledgerFile);
   const group=new GroupStore(groupFile);
   const reminderWorker=mailFile?new ReminderWorker(group,undefined,mailFile):null;
-  const pilot:GroupRepository=memberStore??new GroupStore(memberFile);
-  const assets:Record<string,[string,string]>={"/":["index.html","text/html"],"/app.js":["app.js","text/javascript"],"/style.css":["style.css","text/css"],"/fraunces.woff2":["fraunces.woff2","font/woff2"]};
+  const store:GroupRepository=memberStore??new GroupStore(memberFile);
+  let lastPilotTime=0;
+  const clock=()=>lastPilotTime=Math.max(lastPilotTime,pilotClock());
+  const pilot:GroupRepository={
+    snapshot:(memberId,_viewAt,eventId)=>store.snapshot(memberId,clock(),eventId),
+    dispatch:command=>store.dispatch({...command,
+      ...(command.type==="candidate-times"?{realTiming:enableRealPilotClock}:{})},clock)
+  };
+  const httpsPilot=pilotHttpsBoundary(process.env.FAIRSLOT_PILOT_ORIGIN);
+  const assets:Record<string,[string,string]>={"/":["index.html","text/html"],"/app.js":["app.js","text/javascript"],"/style.css":["style.css","text/css"],"/fraunces.woff2":["fraunces.woff2","font/woff2"],"/manifest.webmanifest":["manifest.webmanifest","application/manifest+json"],"/fairslot-180.png":["fairslot-180.png","image/png"],"/fairslot-192.png":["fairslot-192.png","image/png"],"/fairslot-512.png":["fairslot-512.png","image/png"]};
   function json(res:ServerResponse,status:number,value:unknown){
     res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"}).end(JSON.stringify(value));
   }
@@ -62,7 +80,21 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
     res.setHeader("X-Content-Type-Options","nosniff");
     res.setHeader("Referrer-Policy","no-referrer");
     try{
-      if(!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(req.headers.host??""))return json(res,403,{error:"Localhost only."});
+      const host=req.headers.host??"";
+      const localhost=/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host);
+      const localPeer=["127.0.0.1","::1","::ffff:127.0.0.1"].includes(req.socket.remoteAddress??"");
+      if(httpsPilot){
+        if(!(path==="/healthz"&&localhost&&localPeer)){
+          if(host!==httpsPilot.host)return json(res,403,{error:"Unknown pilot host."});
+          if(!httpsPilot.allows(path))return json(res,404,{error:"Not found."});
+          if(req.method!=="GET"&&req.headers.origin!==httpsPilot.origin)
+            return json(res,403,{error:"Same-origin request required."});
+          res.setHeader("Cache-Control","no-store");
+          res.setHeader("Strict-Transport-Security","max-age=86400");
+          if(path==="/"&&req.method==="GET")return res.writeHead(303,{"Location":"/pilot"}).end();
+        }
+      }else if(!localhost)return json(res,403,{error:"Localhost only."});
+      const requestOrigin=httpsPilot?.origin??"http://"+host;
       if(path==="/healthz"&&req.method==="GET"){
         let healthy=false;
         try{healthy=await ready();}catch{/* do not expose dependency details */}
@@ -86,6 +118,7 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
         const token=cookieToken(req.headers.cookie);
         const actor=identities.session(token);
         if(!actor||!token)throw new RuleError(401,"Sign in to manage your calendar.");
+        if((await pilot.snapshot()).activeEvents.length>1)throw new RuleError(409,"Calendar integrations are temporarily disabled with multiple active events. Use manual availability.");
         const status=async()=>{
           const s=await pilot.snapshot(actor.memberId);
           return {...calendar.status(actor.memberId),imported:s.calendarImports.some(x=>x.memberId===actor.memberId)};
@@ -108,7 +141,7 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
           return json(res,200,await status());
         }
         if(path==="/api/v1/calendar/import"){
-          const windows=(s.myAvailability??[]).map(x=>({slotId:x.slotId,start:x.start,durationMinutes:45}));
+          const windows=(s.myAvailability??[]).map(x=>({slotId:x.slotId,start:x.start,durationMinutes:s.durationMinutes}));
           if(!windows.length||s.proposal?.status==="confirmed")throw new RuleError(409,"There are no open scheduling windows to import.");
           const busySlots=await calendar.busy(actor.memberId,windows);
           await pilot.dispatch({type:"calendar-sync",revision:s.revision,memberId:actor.memberId,busySlots});
@@ -121,10 +154,12 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
         const token=cookieToken(req.headers.cookie);
         const actor=signed?identities.session(token):null;
         if(signed&&!actor)throw new RuleError(401,"Sign in to enter this group.");
-        if(signed&&actor?.role!=="organizer")throw new RuleError(403,"Only the organizer can review calendar notices.");
+        if(signed&&(await pilot.snapshot()).activeEvents.length>1)throw new RuleError(409,"External follow-up tools are temporarily disabled with multiple active events. Use the manual workflow.");
+        if(signed&&actor&&!ownsEvent(await pilot.snapshot(),actor))throw new RuleError(403,"Only the event owner can review calendar notices.");
         if(req.method!=="POST")return json(res,405,{error:"Method not allowed."});
         if(req.headers.origin!=="http://"+req.headers.host)throw new RuleError(403,"Same-origin request required.");
         const body=await object(req,32768),current=await repository.snapshot(actor?.memberId),p=current.proposal;
+        if(actor&&!ownsEvent(current,actor))throw new RuleError(403,"Only the event owner can review calendar notices.");
         if(p?.status!=="confirmed"||p.id!==body.proposalId)throw new RuleError(409,"Choose the current confirmed appointment.");
         const visible=(s:typeof current)=>{
           const {noticeRef,calendarImports,...other}=s;
@@ -158,7 +193,8 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
         const signed=path.includes("/pilot/");
         const actor=signed?identities.session(cookieToken(req.headers.cookie)):null;
         if(signed&&!actor)throw new RuleError(401,"Sign in to enter this group.");
-        if(signed&&actor?.role!=="organizer")throw new RuleError(403,"Only the organizer can view this follow-up.");
+        if(signed&&(await pilot.snapshot()).activeEvents.length>1)throw new RuleError(409,"External follow-up tools are temporarily disabled with multiple active events. Use the manual workflow.");
+        if(signed&&actor&&!ownsEvent(await pilot.snapshot(),actor))throw new RuleError(403,"Only the event owner can view this follow-up.");
         if(req.method!=="GET"&&req.method!=="POST")return json(res,405,{error:"Method not allowed."});
         if(req.method==="POST"){
           if(req.headers.origin!=="http://"+req.headers.host)throw new RuleError(403,"Same-origin request required.");
@@ -176,7 +212,8 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
         const token=cookieToken(req.headers.cookie);
         const actor=signed?identities.session(token):null;
         if(signed&&!actor)throw new RuleError(401,"Sign in to enter this group.");
-        if(signed&&actor?.role!=="organizer")throw new RuleError(403,"Only the organizer can search from this board.");
+        if(signed&&(await pilot.snapshot()).activeEvents.length>1)throw new RuleError(409,"External follow-up tools are temporarily disabled with multiple active events. Use the manual workflow.");
+        if(signed&&actor&&!ownsEvent(await pilot.snapshot(),actor))throw new RuleError(403,"Only the event owner can search from this board.");
         if(req.method==="GET")return json(res,200,{enabled:places.enabled});
         if(req.method!=="POST")return json(res,405,{error:"Method not allowed."});
         if(req.headers.origin!=="http://"+req.headers.host)throw new RuleError(403,"Same-origin request required.");
@@ -191,7 +228,8 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
         const token=cookieToken(req.headers.cookie);
         const actor=signed?identities.session(token):null;
         if(signed&&!actor)throw new RuleError(401,"Sign in to enter this group.");
-        if(signed&&actor?.role!=="organizer")throw new RuleError(403,"Only the organizer can search for replacements.");
+        if(signed&&(await pilot.snapshot()).activeEvents.length>1)throw new RuleError(409,"External follow-up tools are temporarily disabled with multiple active events. Use the manual workflow.");
+        if(signed&&actor&&!ownsEvent(await pilot.snapshot(),actor))throw new RuleError(403,"Only the event owner can search for replacements.");
         if(req.method==="GET")return json(res,200,{enabled:search.enabled});
         if(req.method!=="POST")return json(res,405,{error:"Method not allowed."});
         if(req.headers.origin!=="http://"+req.headers.host)throw new RuleError(403,"Same-origin request required.");
@@ -199,9 +237,9 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
         if(body.consent!==true)throw new RuleError(403,"Opt in before sending public search details to Tavily.");
         const snapshot=()=>signed?pilot.snapshot():group.snapshot();
         const current=await snapshot();
-        const valid=(s:typeof current)=>s.revision===body.revision&&s.proposal?.status==="cancelled"&&s.proposal.id===body.proposalId;
+        const valid=(s:typeof current)=>(!actor||ownsEvent(s,actor))&&s.revision===body.revision&&s.proposal?.status==="cancelled"&&s.proposal.id===body.proposalId;
         if(!valid(current))throw new RuleError(409,"This cancelled proposal changed. Refresh and retry.");
-        const leads=await search.find(body,current.config.count);
+        const leads=await search.find(body,current.participantCount);
         if(!valid(await snapshot()))throw new RuleError(409,"This cancelled proposal changed. Refresh and retry.");
         if(signed&&!identities.session(token))throw new RuleError(401,"Sign in to view search results.");
         return json(res,200,{leads});
@@ -220,17 +258,29 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
       }
       if(path==="/api/v1/group/plan"||path==="/api/v1/pilot/plan"){
         if(req.method!=="POST")return json(res,405,{error:"Method not allowed."});
-        if(req.headers.origin!=="http://"+req.headers.host)return json(res,403,{error:"Same-origin request required."});
+        if(req.headers.origin!==requestOrigin)return json(res,403,{error:"Same-origin request required."});
         const isPilot=path==="/api/v1/pilot/plan";
         if(isPilot&&!identities.session(cookieToken(req.headers.cookie)))return json(res,401,{error:"Sign in to enter this group."});
-        const request=parsePlannerRequest((await object(req)).request);
+        const body=await object(req),request=parsePlannerRequest(body.request);
         if(request===null)return json(res,400,{error:"Enter a scheduling request of up to 240 characters."});
-        return json(res,200,runPlanner(request,isPilot?await pilot.snapshot():group.snapshot(),isPilot?undefined:plannerSink));
+        return json(res,200,runPlanner(request,isPilot?await pilot.snapshot(undefined,undefined,eventSelector(body.eventId)):group.snapshot(),isPilot?undefined:plannerSink));
+      }
+      if(path==="/api/v1/pilot/calendar-export"){
+        if(req.method!=="GET")return json(res,405,{error:"Method not allowed."});
+        const actor=identities.session(cookieToken(req.headers.cookie));
+        if(!actor)return json(res,401,{error:"Sign in to enter this group."});
+        const query=new URLSearchParams((req.url??"").split("?")[1]);
+        if(query.getAll("proposalId").length!==1||query.getAll("duration").length!==1||query.getAll("eventId").length>1)
+          return json(res,400,{error:"Choose one confirmed event and duration."});
+        const snapshot=await pilot.snapshot(actor.memberId,undefined,eventSelector(query.get("eventId")));
+        const ics=exportCalendar(snapshot,query.get("proposalId"),query.get("duration"),requestOrigin,new Date(clock()).toISOString());
+        return res.writeHead(200,{"Content-Type":"text/calendar; charset=utf-8","Cache-Control":"no-store",
+          "Content-Disposition":'attachment; filename="fairslot-event.ics"'}).end(ics);
       }
       if(path.startsWith("/api/v1/auth/")||path==="/api/v1/pilot"){
         const token=cookieToken(req.headers.cookie);
         const actor=identities.session(token);
-        if(req.method==="POST"&&req.headers.origin!=="http://"+req.headers.host)return json(res,403,{error:"Same-origin request required."});
+        if(req.method==="POST"&&req.headers.origin!==requestOrigin)return json(res,403,{error:"Same-origin request required."});
         if(path==="/api/v1/auth/session"&&req.method==="GET")return json(res,200,{actor});
         if(path==="/api/v1/auth/register"&&req.method==="POST"){
           const b=await object(req);
@@ -238,51 +288,66 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
         }
         if(path==="/api/v1/auth/login"&&req.method==="POST"){
           const b=await object(req),result=await identities.login(b.email,b.password);
-          res.setHeader("Set-Cookie",sessionCookie(result.token));
+          res.setHeader("Set-Cookie",sessionCookie(result.token,!!httpsPilot));
           return json(res,200,{actor:result.actor});
         }
         if(path==="/api/v1/auth/logout"&&req.method==="POST"){
           if(actor)calendar.disconnect(actor.memberId);
-          identities.logout(token);res.setHeader("Set-Cookie",sessionCookie());return json(res,200,{actor:null});
+          identities.logout(token);res.setHeader("Set-Cookie",sessionCookie(undefined,!!httpsPilot));return json(res,200,{actor:null});
         }
         if(path!=="/api/v1/pilot")return json(res,404,{error:"Not found."});
         if(!actor)return json(res,401,{error:"Sign in to enter this group."});
-        const visible=async()=>{
-          const {calendarImports,noticeRef,...s}=await pilot.snapshot(actor.memberId);
-          return {...s,calendarImported:calendarImports.some(x=>x.memberId===actor.memberId),members:s.members.filter(m=>m.id===actor.memberId),outbox:[]};
+        const visible=async(eventId?:string)=>{
+          const {calendarImports,noticeRef,roundSummary,...s}=await pilot.snapshot(actor.memberId,undefined,eventId);
+          return {...s,...(httpsPilot?{pilotHttps:true,alternatives:[]}:{}),...(ownsEvent(s,actor)?{roundSummary}:{}),calendarImported:calendarImports.some(x=>x.memberId===actor.memberId),members:s.members.filter(m=>m.id===actor.memberId),outbox:[]};
         };
-        if(req.method==="GET")return json(res,200,await visible());
+        if(req.method==="GET"){
+          const query=new URLSearchParams((req.url??"").split("?")[1]);if(query.getAll("eventId").length>1)throw new RuleError(400,"Choose one event.");
+          return json(res,200,await visible(eventSelector(query.get("eventId"))));
+        }
         if(req.method!=="POST")return json(res,405,{error:"Method not allowed."});
-        const body=await object(req);
-        if(body.type==="vote"||body.type==="preference"||body.type==="availability"){
+        const body=await object(req),requested=eventSelector(body.eventId);
+        let selectedEventId=requested;
+        if(httpsPilot&&(body.type==="alternative"||
+          ["create-event","details","replacement-details","replacement-propose"].includes(String(body.type))&&
+          !!(body.details as {replacementSearch?:unknown}|undefined)?.replacementSearch))
+          throw new RuleError(403,"External searches and fictional alternatives are disabled in this pilot.");
+        if(body.type==="vote"||body.type==="preference"||body.type==="availability"||body.type==="inconvenience"||body.type==="availability-review"||body.type==="participant-suggest"){
           if(body.memberId!==undefined&&body.memberId!==actor.memberId)throw new RuleError(403,"You can act only for your own member account.");
-          await pilot.dispatch(decodeGroup({...body,memberId:actor.memberId}));
+          const updated=await pilot.dispatch(decodeGroup({...body,clockAt:undefined,memberId:actor.memberId,warnOverlaps:body.type==="vote"?true:undefined}));selectedEventId=updated.eventId??undefined;
+        }else if(body.type==="create-event"){
+          if(body.parallel===true){const current=await pilot.snapshot();if(current.activeEvents.length&&current.calendarImports.length)throw new RuleError(409,"Disconnect imported calendar availability before starting parallel events.");}
+          const updated=await pilot.dispatch(decodeGroup({...body,clockAt:undefined,ownerId:actor.memberId}));selectedEventId=updated.eventId??undefined;
         }else{
-          if(actor.role!=="organizer"||!["propose","confirm","details","cancel","alternative","replacement-details","replacement-propose"].includes(String(body.type)))
-            throw new RuleError(403,"This action is not available in the account-backed group.");
-          const command=decodeGroup(body);
+          const state=await pilot.snapshot(undefined,undefined,requested);
+          if(!ownsEvent(state,actor)||!["propose","confirm","details","event-duration","event-rules","event-participants","participant-decision","cancel","alternative","replacement-details","replacement-propose","close-event","candidate-times"].includes(String(body.type)))
+            throw new RuleError(403,"Only the event owner can take this action.");
+          const command=decodeGroup({...body,clockAt:undefined,realTiming:undefined,warnOverlaps:body.type==="confirm"?true:undefined});
+          if(state.revision!==command.revision&&!(command.type==="confirm"&&state.proposal?.id===command.proposalId&&state.proposal.status==="confirmed"))
+            throw new RuleError(409,"This view changed. Refresh and retry.");
           if(command.type==="confirm"){
-            const s=await pilot.snapshot(),p=s.proposal;
+            const s=await pilot.snapshot(undefined,undefined,requested),p=s.proposal;
             if(p?.status==="open"&&p.id===command.proposalId&&p.ready&&s.calendarImports.length){
+              if(httpsPilot||s.activeEvents.length>1)throw new RuleError(409,"This pilot cannot use imported calendars for parallel events. Start with manual availability.");
               if(s.revision!==command.revision)throw new RuleError(409,"This view changed. Refresh and retry.");
               // Limit concurrent provider calls. No writes or fallback to a stale calendar on provider failure.
               for(let i=0;i<s.calendarImports.length;i+=4){
                 const batch=s.calendarImports.slice(i,i+4);
-                const fresh=await Promise.all(batch.map(x=>calendar.busy(x.memberId,[{slotId:p.slotId,start:p.start,durationMinutes:45}])));
+                const fresh=await Promise.all(batch.map(x=>calendar.busy(x.memberId,[{slotId:p.slotId,start:p.start,durationMinutes:s.durationMinutes}])));
                 for(const [j,row] of batch.entries()){
                   const wasBusy=row.busySlots.includes(p.slotId),nowBusy=fresh[j]?.includes(p.slotId)??false;
                   if(wasBusy===nowBusy)continue;
-                  await pilot.dispatch({type:"calendar-sync",revision:s.revision,memberId:row.memberId,
+                  await pilot.dispatch({type:"calendar-sync",revision:s.revision,memberId:row.memberId,...(s.eventId?{eventId:s.eventId}:{}),
                     busySlots:nowBusy?[...row.busySlots,p.slotId]:row.busySlots.filter(x=>x!==p.slotId)});
                   throw new RuleError(409,"A calendar changed since voting. Start a fresh proposal.");
                 }
               }
             }
           }
-          const updated=await pilot.dispatch(command);
-          if(command.type==="cancel")cancellations.start("pilot",updated);
+          const updated=await pilot.dispatch(command);selectedEventId=updated.eventId??undefined;
+          if(command.type==="cancel"&&!httpsPilot&&updated.activeEvents.length<=1)cancellations.start("pilot",updated);
         }
-        return json(res,200,await visible());
+        return json(res,200,await visible(selectedEventId));
       }
       if(path==="/api/v1/group/reminder-worker"&&req.method==="GET")return json(res,200,reminderWorker?.status()??{enabled:false});
       if(path==="/api/v1/group"&&req.method==="GET"){
@@ -291,6 +356,7 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
       if(path==="/api/v1/group"&&req.method==="POST"){
         if(req.headers.origin&&req.headers.origin!=="http://"+req.headers.host)throw new RuleError(403,"Cross-origin mutation blocked.");
         const command=decodeGroup(await object(req));
+        if(["create-event","close-event","candidate-times","event-duration","event-rules","event-participants","participant-suggest","participant-decision"].includes(command.type))throw new RuleError(403,"Event ownership requires a signed-in account.");
         if(command.type==="calendar-sync")throw new RuleError(403,"Live calendar imports require a signed-in calendar link.");
         if(command.type==="notice-link")throw new RuleError(403,"Use the invitation upload to link a calendar notice.");
         const updated=group.dispatch(command);
@@ -331,6 +397,8 @@ export function createApp(ledgerFile?:string,groupFile?:string,identities=new Id
 }
 if(!process.env.FAIRSLOT_TEST){
   const staging=process.env.FAIRSLOT_STAGING==="1";
+  if(process.env.FAIRSLOT_PILOT_ORIGIN&&(!staging||process.env.FAIRSLOT_DUMMY_MAIL==="1"))
+    throw new Error("HTTPS pilot requires the private, providers-off staging profile.");
   if(staging&&(!process.env.FAIRSLOT_DATABASE_URL||process.env.FAIRSLOT_CONTAINER!=="1"||
     ["TAVILY_API_KEY","GOOGLE_MAPS_API_KEY","FAIRSLOT_GOOGLE_CLIENT_ID","FAIRSLOT_GOOGLE_CLIENT_SECRET",
      "FAIRSLOT_MODEL_OPENAI_KEY","FAIRSLOT_PLACES_SECRET","FAIRSLOT_DUMMY_MAIL"].some(k=>process.env[k])))

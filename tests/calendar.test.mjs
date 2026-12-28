@@ -41,7 +41,8 @@ test("OAuth requests only free/busy, enforces PKCE/session ownership, and clears
 test("calendar routes protect imports and recheck a signed-in proposal before confirmation",async t=>{
  const identities=new Identities(),member=identities.issue("m02"),owner=identities.issue("m01");
  const pilot=new GroupStore();
- let googleBusy=[],providerCalls=0;
+ pilot.dispatch({type:"create-event",revision:0,ownerId:"m01",details:pilot.snapshot().event,durationMinutes:90});
+ let googleBusy=[],providerCalls=0,lastWindow;
  const cfg={id:"dummy",secret:"dummy",redirect:""};
  const calendar=new GoogleCalendar(cfg,async(url,opts)=>{
    if(url==="https://oauth2.googleapis.com/token")
@@ -49,7 +50,7 @@ test("calendar routes protect imports and recheck a signed-in proposal before co
    assert.equal(url,"https://www.googleapis.com/calendar/v3/freeBusy");
    assert.equal(opts.headers.Authorization,"Bearer local-mock-token");
    assert.deepEqual(JSON.parse(opts.body).items,[{id:"primary"}]);
-   providerCalls++;
+   providerCalls++;lastWindow=JSON.parse(opts.body);
    return Response.json({calendars:{primary:{busy:googleBusy}}});
  });
  process.env.FAIRSLOT_TEST="1";
@@ -87,10 +88,11 @@ test("calendar routes protect imports and recheck a signed-in proposal before co
  const before=await (await get("/api/v1/pilot",staff)).json();
  assert(before.proposal.ready);
  assert(!("calendarImports" in before));
- googleBusy=[{start:"2027-01-14T19:20:00Z",end:"2027-01-14T20:00:00Z",summary:"discard me"}];
+ googleBusy=[{start:"2027-01-14T20:00:00Z",end:"2027-01-14T20:10:00Z",summary:"discard me"}];
  const denied=await post("/api/v1/pilot",{type:"confirm",proposalId:first.proposal.id,revision:before.revision},staff);
  assert.equal(denied.status,409);
  assert.equal(providerCalls,2);
+ assert.equal(Date.parse(lastWindow.timeMax)-Date.parse(lastWindow.timeMin),90*60000);
  const after=await (await get("/api/v1/pilot",staff)).json();
  assert.equal(after.proposal.status,"stale");
  assert(!JSON.stringify(after).includes("discard me"));

@@ -2,10 +2,11 @@ import React,{useEffect,useState} from "react";
 import type {FormEvent} from "react";
 import type {Intent,PlanResult} from "./planner";
 import type {Interpretation} from "./model-interpreter";
+import {TradeoffComparison} from "./fairness-ui";
 
 const date=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Lisbon",weekday:"long",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const when=(iso:string)=>date.format(new Date(iso));
-const example="Find the fairest 45-minute slot, preferably Thursday, not Friday";
+const example=(durationMinutes:number)=>"Find the fairest "+durationMinutes+"-minute slot, preferably Thursday, not Friday";
 const DAYS={mon:"Monday",tue:"Tuesday",wed:"Wednesday",thu:"Thursday",fri:"Friday",sat:"Saturday",sun:"Sunday"};
 const MODE={fair:"Lowest highest individual burden",earliest:"Earliest matching start",attendance:"Most members available"};
 const time=(minute:number)=>String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
@@ -30,7 +31,7 @@ function DraftConstraints({intent}:{intent:Intent}){
  </div>)}</dl>;
 }
 
-export function PlannerPanel({signedIn,revision}:{signedIn:boolean;revision:number}){
+export function PlannerPanel({signedIn,revision,onPropose,eventId,durationMinutes=45}:{signedIn:boolean;revision:number;onPropose?:(slotId:string)=>void;eventId?:string;durationMinutes?:number}){
  const [request,setRequest]=useState("");
  const [result,setResult]=useState<PlanResult|null>(null);
  const [busy,setBusy]=useState(false);
@@ -59,7 +60,7 @@ export function PlannerPanel({signedIn,revision}:{signedIn:boolean;revision:numb
   setBusy(true);setError("");setResult(null);setDraft(null);setConsent(false);setReviewed(false);
   try{
     const path=signedIn?"/api/v1/pilot/plan":"/api/v1/group/plan";
-    const reply=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request})});
+    const reply=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request,...(eventId?{eventId}:{})})});
     const body=await reply.json();
     if(!reply.ok)throw new Error(typeof body.error==="string"?body.error:"Planner failed.");
     setResult(body as PlanResult);
@@ -72,7 +73,7 @@ export function PlannerPanel({signedIn,revision}:{signedIn:boolean;revision:numb
    <form onSubmit={run} className="planner-form">
      <label htmlFor="planner-request">Scheduling request</label>
      <textarea id="planner-request" rows={2} placeholder="Prefer Thursday, not Friday" maxLength={240} value={request} disabled={busy} onChange={e=>edit(e.target.value)}/>
-     <div className="actions"><button type="submit" className="primary" disabled={busy}>{busy?"Comparing…":"Compare times"}</button><button type="button" className="ghost" disabled={busy} onClick={()=>edit(example)}>Use example</button></div>
+     <div className="actions"><button type="submit" className="primary" disabled={busy}>{busy?"Comparing…":"Compare times"}</button><button type="button" className="ghost" disabled={busy} onClick={()=>edit(example(durationMinutes))}>Use example</button></div>
    </form>
    {error&&<p className="notice" role="alert">{error}</p>}
    {!signedIn&&modelEnabled&&result?.kind==="clarify"&&["unsupported","weekday"].includes(result.code)&&
@@ -99,10 +100,11 @@ export function PlannerPanel({signedIn,revision}:{signedIn:boolean;revision:numb
     {result.revision!==revision&&<p className="notice">The board changed after this comparison. Run it again before using the shortlist.</p>}
     {result.kind==="clarify"?<p><strong>One question first:</strong> {result.question}</p>:
      result.kind==="no_match"?<p><strong>No matching slots.</strong> {result.detail}</p>:
-     <><ol className="slots">{result.options.map((x,i)=><li key={x.id}><div>
-       <strong>{i+1}. {when(x.start)}</strong><small>{x.available} available · {x.highestBurden} highest burden · {x.addedBurden} new points{x.preferred?" · preferred weekday":""}</small>
-     </div></li>)}</ol>
-     <p className="fine">Earliest matching baseline: {when(result.earliestBaseline.start)} · highest burden {result.earliestBaseline.highestBurden}.</p></>}
+     <>{result.revision===revision&&<TradeoffComparison id="planner-tradeoffs" baseline={{label:"Earliest matching",slot:result.earliestBaseline}}
+       options={result.options.map((slot,i)=>({label:"Option "+(i+1),slot,preferred:slot.preferred,action:"Open vote for option "+(i+1)}))}
+       onChoose={onPropose} context={"Ranked by "+MODE[result.mode].toLowerCase()+". Preferred weekdays come first when requested; every option meets the hard constraints."}/>}
+     <button type="button" className="ghost" onClick={()=>setResult(null)}>Dismiss shortlist</button>
+     </>}
     <details><summary>How FairSlot reached this result</summary><ol>{result.trace.map(x=><li key={x.step}>{x.detail}</li>)}</ol></details>
    </div>}
  </section>;

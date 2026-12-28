@@ -1,0 +1,64 @@
+name: fairslot-https-pilot
+x-app: &app
+  image: fairslot-https-pilot:local
+  build: .
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment:
+    FAIRSLOT_CONTAINER: "1"
+    FAIRSLOT_STAGING: "1"
+    FAIRSLOT_PILOT_ORIGIN: "${FAIRSLOT_PILOT_ORIGIN:?Set the exact dummy HTTPS viewer origin}"
+    FAIRSLOT_PILOT_REAL_CLOCK: "1"
+    FAIRSLOT_DATABASE_URL: postgresql://fairslot:${FAIRSLOT_HTTPS_DB_PASSWORD:?Use the HTTPS pilot script}@postgres:5432/fairslot
+  networks: [database]
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "2"
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: fairslot
+      POSTGRES_USER: fairslot
+      POSTGRES_PASSWORD: ${FAIRSLOT_HTTPS_DB_PASSWORD:?Use the HTTPS pilot script}
+    volumes:
+      - https-db:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fairslot -d fairslot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *app
+    command: ["node", "dist/migrate-db.mjs"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  app:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # Local TLS proxy only. Do not bind a public address or reuse this as an AWS edge.
+    networks: [database, loopback]
+    ports:
+      - "127.0.0.1:${FAIRSLOT_HTTPS_PORT:-4184}:4178"
+    volumes:
+      - https-state:/app/.fairslot-state
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:4178/healthz',{signal:AbortSignal.timeout(2500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+networks:
+  database:
+    internal: true
+  loopback: {}
+volumes:
+  https-db:
+  https-state:
